@@ -48,6 +48,7 @@
 .entry-input--invalid { border-color: #f5b9b2; }
 .entry-code-input { text-transform: uppercase; letter-spacing: 3px; font-family: var(--font-geist-mono); font-size: 20px; }
 .entry-modes, .entry-room-modes, .entry-copy-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.entry-modes, .entry-room-modes { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .entry-modes button, .entry-room-modes button {
   min-width: 0; min-height: 48px; padding: 9px;
   border: 3px solid #082712; border-bottom-width: 5px; border-radius: 14px;

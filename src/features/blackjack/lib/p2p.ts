@@ -2,9 +2,10 @@
 // P2P Networking Layer using PeerJS
 // ========================
 
-import Peer, { DataConnection } from 'peerjs';
+import { Peer, type DataConnection } from 'peerjs';
 import { ROOM_CODE_PATTERN, MAX_ROOM_CONNECTIONS } from '@/features/blackjack/lib/validation';
 import { hostClockOffset } from '@/features/blackjack/lib/clock';
+import { isRecord } from '@/shared/lib/guards';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const ROOM_CODE_LENGTH = 6;
@@ -23,7 +24,10 @@ type PeerOptions = NonNullable<ConstructorParameters<typeof Peer>[1]>;
  *  signaling server can be configured with NEXT_PUBLIC_PEERJS_HOST (plus
  *  optional PORT / PATH / KEY, and SECURE=false for plain ws://). */
 function peerServerOptions(): PeerOptions {
-  const options: PeerOptions = { debug: 0 };
+  // peerjs types its options as a class but requires a plain object (it checks
+  // constructor === Object). Logging stays at its default level: disabled.
+  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment
+  const options: PeerOptions = {};
   const host = process.env.NEXT_PUBLIC_PEERJS_HOST;
   if (host) {
     options.host = host;
@@ -37,19 +41,40 @@ function peerServerOptions(): PeerOptions {
   return options;
 }
 
-export type MessageType =
-  | 'player-join'
-  | 'spectator-join'
-  | 'player-bet'
-  | 'player-action'
-  | 'game-state-sync'
-  | 'new-round'
-  | 'player-leave'
-  | 'player-spectate'
-  | 'room-settings-sync'
-  | 'chat'
-  | 'ping'
-  | 'pong';
+const MESSAGE_TYPES = [
+  'player-join',
+  'spectator-join',
+  'player-bet',
+  'player-action',
+  'game-state-sync',
+  'new-round',
+  'player-leave',
+  'player-spectate',
+  'room-settings-sync',
+  'chat',
+  'ping',
+  'pong',
+] as const;
+
+export type MessageType = (typeof MESSAGE_TYPES)[number];
+
+const MESSAGE_TYPE_SET: ReadonlySet<unknown> = new Set(MESSAGE_TYPES);
+
+function isMessageType(value: unknown): value is MessageType {
+  return MESSAGE_TYPE_SET.has(value);
+}
+
+/** DataConnection.send may return a promise (chunked/binary serializers);
+ *  never let a failed send surface as an unhandled rejection. */
+function sendSafely(conn: DataConnection, msg: GameMessage): void {
+  try {
+    void Promise.resolve(conn.send(msg)).catch((error: unknown) => {
+      console.warn('P2P send failed:', error);
+    });
+  } catch (error) {
+    console.warn('P2P send failed:', error);
+  }
+}
 
 export type PlayerActionKind = 'hit' | 'stand' | 'double' | 'split' | 'surrender' | 'insure' | 'decline-insurance';
 
@@ -80,28 +105,28 @@ export class P2PConnection {
   private clockHandlers: Set<ClockHandler> = new Set();
   private clockRequests = new Map<string, number>();
   private pendingCancel: (() => void) | null = null;
-  private _clockOffsetMs: number | null = null;
-  private _peerId: string = '';
-  private _isHost: boolean = false;
-  private _isSpectator: boolean = false;
+  #clockOffsetMs: number | null = null;
+  #peerId = '';
+  #isHost = false;
+  #isSpectator = false;
 
   get peerId(): string {
-    return this._peerId;
+    return this.#peerId;
   }
 
   get isHost(): boolean {
-    return this._isHost;
+    return this.#isHost;
   }
 
   get isSpectator(): boolean {
-    return this._isSpectator;
+    return this.#isSpectator;
   }
 
   get connectedPeers(): string[] {
     return Array.from(this.connections.keys());
   }
 
-  get clockOffsetMs(): number | null { return this._clockOffsetMs; }
+  get clockOffsetMs(): number | null { return this.#clockOffsetMs; }
 
   onClockSync(handler: ClockHandler): () => void {
     this.clockHandlers.add(handler);
@@ -112,7 +137,7 @@ export class P2PConnection {
     if (!conn.open) return;
     const now = Date.now();
     this.clockRequests.set(conn.peer, now);
-    conn.send({ type: 'ping', payload: null, senderId: this._peerId, timestamp: now });
+    sendSafely(conn, { type: 'ping', payload: null, senderId: this.#peerId, timestamp: now });
   }
 
   onMessage(handler: MessageHandler): () => void {
@@ -193,8 +218,9 @@ export class P2PConnection {
     conn.on('data', (data) => {
       const now = Date.now();
       this.lastSeenMap.set(conn.peer, now);
-      const incoming = data as GameMessage;
-      if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return;
+      if (!isRecord(data)) return;
+      const { type, payload, timestamp } = data;
+      if (!isMessageType(type)) return;
 
       // Per-peer sliding window rate limit to prevent message-flood DoS
       const bucket = this.rateLimitMap.get(conn.peer);
@@ -207,25 +233,26 @@ export class P2PConnection {
         }
       }
 
-      if (incoming.type === 'ping') {
+      if (type === 'ping') {
         if (conn.open) {
-          conn.send({
+          sendSafely(conn, {
             type: 'pong',
-            payload: { sentAt: incoming.timestamp },
-            senderId: this._peerId,
+            payload: { sentAt: timestamp },
+            senderId: this.#peerId,
             timestamp: Date.now(),
           });
         }
         return;
       }
 
-      if (incoming.type === 'pong') {
-        const payload = incoming.payload as { sentAt?: unknown } | null;
+      if (type === 'pong') {
+        const echoedSentAt = isRecord(payload) ? payload.sentAt : undefined;
         const sentAt = this.clockRequests.get(conn.peer);
-        if (!this._isHost && typeof sentAt === 'number' && payload?.sentAt === sentAt) {
-          const offset = hostClockOffset(sentAt, incoming.timestamp, Date.now());
+        if (!this.#isHost && typeof sentAt === 'number' && echoedSentAt === sentAt
+          && typeof timestamp === 'number') {
+          const offset = hostClockOffset(sentAt, timestamp, Date.now());
           if (offset !== null) {
-            this._clockOffsetMs = offset;
+            this.#clockOffsetMs = offset;
             this.clockRequests.delete(conn.peer);
             this.clockHandlers.forEach((handler) => handler(offset));
           }
@@ -235,9 +262,10 @@ export class P2PConnection {
 
       // Never trust senderId coming from payload; bind identity to the transport peer.
       this.handleMessage({
-        ...incoming,
+        type,
+        payload,
         senderId: conn.peer,
-        timestamp: typeof incoming?.timestamp === 'number' ? incoming.timestamp : Date.now(),
+        timestamp: typeof timestamp === 'number' ? timestamp : Date.now(),
       });
     });
     conn.on('close', finalizeDisconnect);
@@ -261,8 +289,8 @@ export class P2PConnection {
   }
 
   async createRoom(maxRetries: number = 3): Promise<string> {
-    this._isHost = true;
-    this._clockOffsetMs = 0;
+    this.#isHost = true;
+    this.#clockOffsetMs = 0;
     for (let attempt = 0; ; attempt++) {
       const roomCode = generateRoomCode();
       try {
@@ -285,7 +313,7 @@ export class P2PConnection {
           this.pendingCancel = () => finish(new Error('Connection cancelled'));
           peer.on('open', (id) => {
             if (settled) return;
-            this._peerId = id;
+            this.#peerId = id;
             finish();
           });
           peer.on('connection', (conn) => {
@@ -304,16 +332,16 @@ export class P2PConnection {
           peer.on('error', (error) => finish(error));
         });
       } catch (error) {
-        if ((error as { type?: string }).type === 'unavailable-id' && attempt < maxRetries) continue;
+        if (isRecord(error) && error.type === 'unavailable-id' && attempt < maxRetries) continue;
         throw error;
       }
     }
   }
 
   async joinRoom(roomCode: string, asSpectator: boolean = false): Promise<void> {
-    this._isHost = false;
-    this._isSpectator = asSpectator;
-    this._clockOffsetMs = null;
+    this.#isHost = false;
+    this.#isSpectator = asSpectator;
+    this.#clockOffsetMs = null;
 
     const code = roomCode.trim().toUpperCase();
     if (!ROOM_CODE_PATTERN.test(code)) {
@@ -352,7 +380,7 @@ export class P2PConnection {
 
       this.peer.on('open', (id) => {
         if (settled) return;
-        this._peerId = id;
+        this.#peerId = id;
         const conn = this.peer!.connect(`blackjack-${code}`);
 
         conn.on('open', () => {
@@ -381,7 +409,7 @@ export class P2PConnection {
     };
     this.connections.forEach((conn) => {
       if (conn.open) {
-        conn.send(fullMsg);
+        sendSafely(conn, fullMsg);
       }
     });
   }
@@ -392,10 +420,7 @@ export class P2PConnection {
   sendTo(peerId: string, msg: Omit<GameMessage, 'timestamp'>): void {
     const conn = this.connections.get(peerId);
     if (conn?.open) {
-      conn.send({
-        ...msg,
-        timestamp: Date.now(),
-      });
+      sendSafely(conn, { ...msg, timestamp: Date.now() });
     }
   }
 

@@ -42,7 +42,7 @@ function hand(cards: Card[], overrides: Partial<Hand> = {}): Hand {
  *  refill. Cards passed in `top` are drawn first (dealCard pops the end). */
 function deckWithTop(top: Card[]): Card[] {
   const filler: Card[] = Array.from({ length: 80 }, () => c('2', 'clubs'));
-  return [...filler, ...top.slice().reverse()];
+  return [...filler, ...top.toReversed()];
 }
 
 function baseState(overrides: Partial<GameState> = {}): GameState {

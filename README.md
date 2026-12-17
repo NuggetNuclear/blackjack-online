@@ -191,4 +191,4 @@ No environment variables are needed today.
 
 ### Dependency checks
 
-The framework and compatible dependencies were updated during the entry redesign. A scoped `minimatch` override under `@typescript-eslint/typescript-estree` keeps the lint dependency patched without downgrading Next.js. Both full `npm audit` and the production-only audit report zero vulnerabilities at the time of this change.
+All dependencies track their latest releases, including TypeScript 7. Linting uses [Oxlint](https://oxc.rs/docs/guide/usage/linter) with type-aware rules (`oxlint-tsgolint`), configured in `.oxlintrc.json`; `npm run lint` fails on any warning. ESLint was dropped because `typescript-eslint` does not support TypeScript 7 yet. `npm audit` reports zero vulnerabilities at the time of this change.

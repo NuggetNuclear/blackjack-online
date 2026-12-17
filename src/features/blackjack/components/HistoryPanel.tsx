@@ -48,10 +48,10 @@ export default function HistoryPanel({ history, bottomOffset }: HistoryPanelProp
             onClick={() => setHistoryOpen(false)}
             aria-hidden="true"
           />
-          <div
-            className={`panel-surface fixed z-50 w-[min(92vw,310px)] animate-fade-in overflow-hidden shadow-2xl ${isMobile ? 'top-[90px] right-2.5 max-h-[min(65dvh,300px)]' : 'right-2.5 sm:right-4 max-h-80'}`}
+          <dialog
+            open
+            className={`panel-surface fixed left-auto z-50 m-0 w-[min(92vw,310px)] max-w-none p-0 text-inherit animate-fade-in overflow-hidden shadow-2xl ${isMobile ? 'top-[90px] right-2.5 max-h-[min(65dvh,300px)]' : 'top-auto right-2.5 sm:right-4 max-h-80'}`}
             style={isMobile ? undefined : { bottom: `${46 + bottomOffset}px` }}
-            role="dialog"
             aria-label={t.history.title}
           >
             <div className={`p-3.5 sm:p-4 overflow-y-auto ${isMobile ? 'max-h-[min(65dvh,300px)]' : 'max-h-80'}`}>
@@ -72,7 +72,7 @@ export default function HistoryPanel({ history, bottomOffset }: HistoryPanelProp
                 <p className="text-white/45 text-xs font-medium py-3 text-center">{t.history.empty}</p>
               )}
               <div className="divide-y divide-white/10">
-                {[...history].reverse().map((r) => {
+                {history.toReversed().map((r) => {
                   const net = r.result === 'lose' ? -r.bet : r.result === 'push' ? 0 : r.payout - r.bet;
                   const netStr =
                     net > 0 ? `+${formatCurrency(net)}` : net < 0 ? `-${formatCurrency(Math.abs(net))}` : formatCurrency(0);
@@ -106,7 +106,7 @@ export default function HistoryPanel({ history, bottomOffset }: HistoryPanelProp
                 })}
               </div>
             </div>
-          </div>
+          </dialog>
         </>
       )}
     </>

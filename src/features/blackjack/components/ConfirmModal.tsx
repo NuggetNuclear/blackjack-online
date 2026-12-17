@@ -26,6 +26,8 @@ export default function ConfirmModal({ title, message, onConfirm, onCancel }: Co
   }, []);
 
   return (
+    // Backdrop click is a pointer-only shortcut; keyboard users get Escape via onCancel.
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
     <dialog ref={dialogRef} aria-labelledby={titleId} aria-describedby={descriptionId}
       onCancel={(event) => { event.preventDefault(); onCancel(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onCancel(); }}

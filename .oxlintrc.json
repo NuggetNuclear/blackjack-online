@@ -1,0 +1,44 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "nextjs", "jsx-a11y", "import", "oxc", "unicorn"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/react-in-jsx-scope": "off",
+
+    // Effects intentionally list extra deps (phaseStartedAt, activeHandIndex,
+    // sessionKey...) to restart timers per phase/hand. Missing deps are still
+    // caught by react/exhaustive-deps.
+    "react/exhaustive-effect-dependencies": "off",
+    // Returning a cleanup only on some paths is the standard useEffect idiom.
+    "typescript/consistent-return": "off",
+    // Stylesheets and test DOM setup are side-effect imports by design.
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css", "./dom"] }]
+  },
+  "overrides": [
+    {
+      // node:test's test()/it() return promises the runner already tracks;
+      // DOM queries and private-member probes are routine in tests.
+      "files": ["**/*.test.ts", "**/*.test.tsx", "src/tests/**"],
+      "rules": {
+        "typescript/no-floating-promises": "off",
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/unbound-method": "off",
+        // Small helpers live next to the describe() that uses them.
+        "unicorn/consistent-function-scoping": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    ".next/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    ".agents/**",
+    "blackjack-online/**"
+  ]
+}

@@ -21,7 +21,7 @@ import {
 const store = new Map<string, string>();
 const mockLocalStorage = {
   getItem: (k: string) => store.get(k) ?? null,
-  setItem: (k: string, v: string) => store.set(k, String(v)),
+  setItem: (k: string, v: string) => store.set(k, v),
   removeItem: (k: string) => store.delete(k),
   clear: () => store.clear(),
 };

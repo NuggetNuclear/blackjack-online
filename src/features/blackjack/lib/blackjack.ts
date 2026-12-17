@@ -684,7 +684,7 @@ export function playDealerHand(state: GameState): GameState {
     p.hands.filter((h) => h.bet > 0 && h.cards.length > 0)
   );
   const allResolvedWithoutDealer =
-    activeHands.length === 0 || activeHands.every((h) => h.busted || h.surrendered);
+    activeHands.every((h) => h.busted || h.surrendered);
 
   if (allResolvedWithoutDealer) {
     return {
@@ -746,7 +746,7 @@ export function shouldDealerHit(state: GameState): boolean {
   const activeHands = Object.values(state.players).flatMap((p) =>
     p.hands.filter((h) => h.bet > 0 && h.cards.length > 0)
   );
-  if (activeHands.length === 0 || activeHands.every((h) => h.busted || h.surrendered || h.blackjack)) {
+  if (activeHands.every((h) => h.busted || h.surrendered || h.blackjack)) {
     return false;
   }
   return handValue(state.dealer.cards) < 17;
@@ -910,13 +910,10 @@ export function addTableMessage(state: GameState, text: string): GameState {
   };
 }
 
+const SUIT_SYMBOLS: Record<Suit, string> = { hearts: '♥', diamonds: '♦', clubs: '♣', spades: '♠' };
+
 export function suitSymbol(suit: Suit): string {
-  switch (suit) {
-    case 'hearts': return '♥';
-    case 'diamonds': return '♦';
-    case 'clubs': return '♣';
-    case 'spades': return '♠';
-  }
+  return SUIT_SYMBOLS[suit];
 }
 
 export function suitColor(suit: Suit): string {

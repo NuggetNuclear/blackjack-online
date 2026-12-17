@@ -2,12 +2,18 @@
 // Sound Effects System (Web Audio API)
 // ========================
 
+declare global {
+  interface Window {
+    /** Safari < 14.1 only exposes the prefixed constructor. */
+    webkitAudioContext?: typeof AudioContext;
+  }
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private enabled = true;
   private volume = 0.3;
-  private unlocked = false;
 
   constructor() {
     this.initUserGestureUnlock();
@@ -19,7 +25,6 @@ class SoundEngine {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
-      this.unlocked = true;
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
       window.removeEventListener('touchstart', unlock);
@@ -31,7 +36,8 @@ class SoundEngine {
 
   private getCtx(): AudioContext {
     if (!this.ctx) {
-      const AudioCtxClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtxClass = window.AudioContext ?? window.webkitAudioContext;
+      if (!AudioCtxClass) throw new Error('Web Audio API unavailable');
       this.ctx = new AudioCtxClass();
     }
     if (this.ctx.state === 'suspended') {
@@ -70,14 +76,14 @@ class SoundEngine {
       osc.connect(gain);
       gain.connect(ctx.destination);
 
-      osc.onended = () => {
+      osc.addEventListener('ended', () => {
         try {
           osc.disconnect();
           gain.disconnect();
         } catch {
           // Ignore
         }
-      };
+      }, { once: true });
 
       osc.start(ctx.currentTime);
       osc.stop(ctx.currentTime + duration);
@@ -98,14 +104,14 @@ class SoundEngine {
       source.connect(gain);
       gain.connect(ctx.destination);
 
-      source.onended = () => {
+      source.addEventListener('ended', () => {
         try {
           source.disconnect();
           gain.disconnect();
         } catch {
           // Ignore
         }
-      };
+      }, { once: true });
 
       source.start();
       source.stop(ctx.currentTime + duration);

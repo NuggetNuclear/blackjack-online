@@ -84,7 +84,7 @@ export function ChipStack({ total, small = false }: { total: number; small?: boo
     }
   }
 
-  const activeDenoms = Object.keys(counts).map(Number).sort((a, b) => b - a);
+  const activeDenoms = Object.keys(counts).map(Number).toSorted((a, b) => b - a);
   const stackSpacing = small ? 'gap-0.5' : 'gap-1.5';
 
   return (

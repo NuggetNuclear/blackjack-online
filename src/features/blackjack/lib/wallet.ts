@@ -1,4 +1,5 @@
 import { readStorage, writeStorage, removeStorage } from '../../../shared/lib/storage.ts';
+import { isRecord } from '../../../shared/lib/guards.ts';
 
 // ========================
 // Anti-Tamper Wallet (localStorage with HMAC integrity & Atomic Persistence)
@@ -64,17 +65,14 @@ async function hmacVerify(data: string, signature: string): Promise<boolean> {
 }
 
 function createPayload(balance: number): string {
-  return JSON.stringify({
-    balance,
-    timestamp: Date.now(),
-    version: 2,
-  });
+  const payload: WalletPayload = { balance, timestamp: Date.now(), version: 2 };
+  return JSON.stringify(payload);
 }
 
 function parsePayload(payloadStr: string): number | null {
   try {
-    const data = JSON.parse(payloadStr) as WalletPayload;
-    if (typeof data?.balance !== 'number' || !Number.isFinite(data.balance) || data.balance <= 0) {
+    const data: unknown = JSON.parse(payloadStr);
+    if (!isRecord(data) || typeof data.balance !== 'number' || !Number.isFinite(data.balance) || data.balance <= 0) {
       return null;
     }
     return Math.floor(data.balance);
@@ -100,8 +98,8 @@ async function internalGetBalance(): Promise<number> {
 
     // Check if stored data is the new atomic single-document format
     try {
-      const parsed = JSON.parse(stored) as Partial<StoredWalletDoc>;
-      if (parsed && typeof parsed.payload === 'string' && typeof parsed.sig === 'string') {
+      const parsed: unknown = JSON.parse(stored);
+      if (isRecord(parsed) && typeof parsed.payload === 'string' && typeof parsed.sig === 'string') {
         payload = parsed.payload;
         sig = parsed.sig;
       }

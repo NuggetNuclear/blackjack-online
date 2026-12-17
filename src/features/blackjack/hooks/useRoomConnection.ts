@@ -251,7 +251,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
 
   // Load balance on mount
   useEffect(() => {
-    getBalance().then(setLocalBalance);
+    void getBalance().then(setLocalBalance);
   }, []);
 
   // Host-authoritative broadcast: whenever canonical state commits, replicate
@@ -420,7 +420,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
             if (!player) return prev;
             if (player.ready) return prev;
             if (!isValidBet(bet, player.balance)) return prev;
-            const remainingBalance = player.balance - (bet as number);
+            const remainingBalance = player.balance - bet;
             recordHostPlayerBalance(msg.senderId, remainingBalance);
             return {
               ...prev,
@@ -429,7 +429,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
                 ...prev.players,
                 [msg.senderId]: {
                   ...player,
-                  hands: [{ ...player.hands[0], bet: bet as number }],
+                  hands: [{ ...player.hands[0], bet }],
                   balance: remainingBalance,
                   ready: true,
                 },

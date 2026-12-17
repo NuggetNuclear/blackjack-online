@@ -193,7 +193,7 @@ function GameTable({
         <div className="flex flex-col items-center pt-1 sm:pt-3 shrink-0">
           <HandDisplay
             hand={gameState.dealer}
-            label={`${t.game.dealer}`}
+            label={t.game.dealer}
             isDealer
             showValue={gameState.phase === 'results' || gameState.phase === 'dealer-turn'}
           />
@@ -201,10 +201,10 @@ function GameTable({
           <div className="relative mt-1 sm:mt-1.5 mx-auto w-[72%] sm:w-[58%] h-4 sm:h-5 flex items-center">
             <div className="absolute inset-x-0 top-1/2 h-px bg-yellow-500/20 rounded-full" />
             <span className="relative mx-auto rounded-full bg-[#0c321f]/90 px-3 py-0.5 text-yellow-300/70 text-[9px] sm:text-[11px] font-bold tracking-[0.12em] sm:tracking-[0.2em] uppercase whitespace-nowrap">
-              {gameState.phase === 'betting' && `${t.table.placeBets}`}
-              {gameState.phase === 'playing' && `${t.table.playersTurn}`}
-              {gameState.phase === 'dealer-turn' && `${t.table.dealerTurn}`}
-              {gameState.phase === 'results' && `${t.table.results}`}
+              {gameState.phase === 'betting' && t.table.placeBets}
+              {gameState.phase === 'playing' && t.table.playersTurn}
+              {gameState.phase === 'dealer-turn' && t.table.dealerTurn}
+              {gameState.phase === 'results' && t.table.results}
             </span>
           </div>
         </div>
@@ -283,7 +283,7 @@ function GameTable({
       {localToast && (
         <div
           className="fixed left-1/2 -translate-x-1/2 top-[56px] sm:top-auto sm:left-4 sm:translate-x-0 bg-[#0a2719]/95 text-emerald-200 text-[11px] px-3 py-1.5 rounded-xl z-50 font-bold border border-[#416e4e] shadow-lg animate-fade-in whitespace-nowrap sm:bottom-[var(--toast-bottom)]"
-          style={{ '--toast-bottom': `${12 + bottomOffset}px` } as React.CSSProperties}
+          style={{ '--toast-bottom': `${12 + bottomOffset}px` }}
         >
           {localToast}
         </div>

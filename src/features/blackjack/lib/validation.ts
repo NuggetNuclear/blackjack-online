@@ -6,6 +6,9 @@
 
 import { INITIAL_BALANCE } from './wallet.ts';
 import type { GameState, RoomSettings } from './blackjack.ts';
+import { isRecord } from '../../../shared/lib/guards.ts';
+
+export { isRecord };
 
 export const MAX_PLAYER_NAME_LENGTH = 20;
 export const MAX_JOIN_BALANCE = 1_000_000;
@@ -27,10 +30,6 @@ export type ValidPlayerAction = (typeof VALID_PLAYER_ACTIONS)[number];
 
 const VALID_PHASES = ['betting', 'playing', 'dealer-turn', 'results'] as const;
 
-export function isRecord(val: unknown): val is Record<string, unknown> {
-  return typeof val === 'object' && val !== null && !Array.isArray(val);
-}
-
 export function isValidPlayerAction(action: unknown): action is ValidPlayerAction {
   return typeof action === 'string' && (VALID_PLAYER_ACTIONS as readonly string[]).includes(action);
 }
@@ -47,7 +46,7 @@ export function isValidBet(bet: unknown, balance: number): bet is number {
 export function sanitizePlayerName(name: unknown): string | null {
   if (typeof name !== 'string') return null;
   // Strip control characters, zero-width spaces, and BiDi override characters
-  const clean = name.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+  const clean = name.replace(/[\p{Cc}\u200B-\u200D\u202A-\u202E\u2066-\u2069\uFEFF]/gu, '');
   const trimmed = clean.trim().slice(0, MAX_PLAYER_NAME_LENGTH).trim();
   return trimmed.length > 0 ? trimmed : null;
 }

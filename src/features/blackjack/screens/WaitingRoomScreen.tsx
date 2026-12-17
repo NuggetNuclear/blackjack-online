@@ -19,7 +19,7 @@ export default function WaitingRoomScreen({ roomCode, gameState, isHost, isSpect
   const { t } = useLanguage();
   const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null);
   const [inviteLink, setInviteLink] = useState('');
-  const players = useMemo(() => Object.values(gameState.players).sort((left, right) =>
+  const players = useMemo(() => Object.values(gameState.players).toSorted((left, right) =>
     left.id === gameState.hostId ? -1 : right.id === gameState.hostId ? 1 : left.name.localeCompare(right.name)
   ), [gameState.hostId, gameState.players]);
 
@@ -49,7 +49,7 @@ export default function WaitingRoomScreen({ roomCode, gameState, isHost, isSpect
         <EntryButton onClick={() => void copy('link')}>{t.entry.copyLink}</EntryButton>
         <EntryButton onClick={() => void copy('code')}>{t.entry.copyCode}</EntryButton>
       </div>
-      <div className="entry-feedback" role="status" aria-live="polite">
+      <div className="entry-feedback" aria-live="polite" aria-atomic="true">
         {feedback === 'copied' && <p className="entry-hint">{t.entry.copied}</p>}
         {feedback === 'failed' && <><p className="entry-error">{t.entry.copyFailed}</p><label className="entry-field">{t.entry.inviteLink}<input className="entry-input" readOnly value={inviteLink} onFocus={(event) => event.target.select()} /></label></>}
       </div>

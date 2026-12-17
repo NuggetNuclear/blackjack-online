@@ -81,15 +81,15 @@ export default function LobbyScreen({
               onChange={(event) => { setPlayerName(event.target.value); resetErrors(); }} />
             {activeError?.field === 'name' && <p id="entry-name-error" className="entry-error" role="alert">{errorText}</p>}
           </div>
-          <div className="entry-modes" role="group" aria-label={t.entry.title}>
+          <fieldset className="entry-modes" aria-label={t.entry.title}>
             <button type="button" aria-pressed={action === 'solo'} onClick={() => select('solo')}>{t.lobby.playSolo}</button>
             <button type="button" aria-pressed={action !== 'solo'} onClick={() => select(inputRoomCode ? 'join' : 'create')}>{t.entry.friends}</button>
-          </div>
+          </fieldset>
           {action !== 'solo' && (
-            <div className="entry-room-modes" role="group" aria-label={t.common.roomCode}>
+            <fieldset className="entry-room-modes" aria-label={t.common.roomCode}>
               <button type="button" aria-pressed={action === 'create'} onClick={() => select('create')}>{t.lobby.createRoom}</button>
               <button type="button" aria-pressed={action === 'join'} onClick={() => select('join')}>{t.entry.haveCode}</button>
-            </div>
+            </fieldset>
           )}
           {action === 'join' && (
             <div className="entry-join-fields">
@@ -119,7 +119,7 @@ export default function LobbyScreen({
           <EntryButton type="submit" variant="primary">{submitText}</EntryButton>
         </fieldset>
         {activeError?.field === 'connection' && <p className="entry-error entry-feedback" role="alert">{errorText}</p>}
-        {busy && <div className="entry-feedback"><p className="entry-hint" role="status">{submitText}</p><EntryButton variant="text" onClick={onCancelEntry}>{t.entry.cancel}</EntryButton></div>}
+        {busy && <div className="entry-feedback"><output className="entry-hint" aria-live="polite">{submitText}</output><EntryButton variant="text" onClick={onCancelEntry}>{t.entry.cancel}</EntryButton></div>}
         <p className="entry-balance"><span>{t.common.balance}</span><strong>{new Intl.NumberFormat(language).format(balance)} {t.entry.chips}</strong></p>
       </form>
     </EntryShell>

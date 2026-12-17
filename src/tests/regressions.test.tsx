@@ -64,8 +64,8 @@ describe('entry user flow', () => {
     let solo = 0;
     const { container } = await mount(<LobbyScreen {...lobbyProps({ onPlaySolo: async () => { solo++; } })} />);
     assert.equal(container.querySelector('#entry-code'), null);
-    assert.match(container.textContent!, /Blackjack Online/);
-    assert.doesNotMatch(container.textContent!, /Toma asiento|próxima mano|Sin registro|Sin dinero/);
+    assert.match(container.textContent, /Blackjack Online/);
+    assert.doesNotMatch(container.textContent, /Toma asiento|próxima mano|Sin registro|Sin dinero/);
     await submit(container);
     assert.equal(solo, 1);
   });
@@ -118,9 +118,9 @@ describe('entry user flow', () => {
     const { container } = await mount(<WaitingRoomScreen roomCode="ABC123" gameState={createInitialGameState()}
       isHost={false} isSpectator onStartGame={() => {}} onExitRoom={() => {}} />);
     await click(container, 'Copiar enlace');
-    assert.match(container.textContent!, /No se pudo copiar/);
+    assert.match(container.textContent, /No se pudo copiar/);
     assert.equal((container.querySelector('input[readonly]') as HTMLInputElement).value, 'http://localhost/?room=ABC123');
-    assert.match(container.textContent!, /Observando/);
+    assert.match(container.textContent, /Observando/);
     assert.equal([...container.querySelectorAll('button')].some((b) => b.textContent === 'Abrir mesa'), false);
   });
 });

@@ -201,9 +201,11 @@ export default function GameHeader({
                 <span className="text-xs font-semibold text-white/90">{t.header.sound}</span>
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={soundOn}
+                  aria-label={t.header.sound}
                   onClick={() => setSoundOn(!soundOn)}
                   className={`relative h-6 w-11 rounded-full transition-colors ${soundOn ? 'bg-emerald-500' : 'bg-gray-600'}`}
-                  aria-pressed={soundOn}
                 >
                   <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${soundOn ? 'left-[22px]' : 'left-0.5'}`} />
                 </button>

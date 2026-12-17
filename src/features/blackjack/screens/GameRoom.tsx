@@ -7,6 +7,7 @@ import {
   canSplit,
   canSurrender,
   dealerShowsAce,
+  type PlayerState,
 } from '@/features/blackjack/lib/blackjack';
 import { sounds } from '@/features/blackjack/lib/sounds';
 import type { AutoplayConfig } from '@/features/blackjack/types/autoplay';
@@ -297,8 +298,8 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
 
   // ==================== Derived State ====================
 
-  const myPlayer = gameState.players[myId];
-  const hasActiveWager = gameState.phase !== 'results' && !!myPlayer?.hands.some((hand) => hand.bet > 0);
+  const myPlayer: PlayerState | undefined = gameState.players[myId];
+  const hasActiveWager = gameState.phase !== 'results' && (myPlayer?.hands.some((hand) => hand.bet > 0) ?? false);
   const activeHandDetails = myPlayer?.hands[myPlayer.activeHandIndex];
   const activeHandDealt = !!activeHandDetails && activeHandDetails.cards.length >= 2;
   const canAct = gameState.phase === 'playing' && !!myPlayer && !!activeHandDetails

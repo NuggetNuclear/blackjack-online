@@ -1,4 +1,5 @@
 import { readStorage, writeStorage, removeStorage } from '../../../shared/lib/storage.ts';
+import { isRecord } from '../../../shared/lib/guards.ts';
 
 // ========================
 // Bet History with Anti-Tamper (localStorage + HMAC)
@@ -18,6 +19,18 @@ export interface BetRecord {
   payout: number;
   balanceAfter: number;
   timestamp: number;
+}
+
+const BET_RESULTS: ReadonlySet<unknown> = new Set<BetRecord['result']>(['win', 'lose', 'push', 'blackjack']);
+
+function isBetRecord(value: unknown): value is BetRecord {
+  return isRecord(value)
+    && typeof value.round === 'number'
+    && typeof value.bet === 'number'
+    && BET_RESULTS.has(value.result)
+    && typeof value.payout === 'number'
+    && typeof value.balanceAfter === 'number'
+    && typeof value.timestamp === 'number';
 }
 
 interface StoredHistoryDoc {
@@ -72,8 +85,8 @@ async function internalGetHistory(): Promise<BetRecord[]> {
     let sig: string | null = null;
 
     try {
-      const parsed = JSON.parse(stored) as Partial<StoredHistoryDoc>;
-      if (parsed && typeof parsed.data === 'string' && typeof parsed.sig === 'string') {
+      const parsed: unknown = JSON.parse(stored);
+      if (isRecord(parsed) && typeof parsed.data === 'string' && typeof parsed.sig === 'string') {
         dataStr = parsed.data;
         sig = parsed.sig;
       }
@@ -99,12 +112,13 @@ async function internalGetHistory(): Promise<BetRecord[]> {
       return [];
     }
 
-    const records = JSON.parse(dataStr);
-    if (!Array.isArray(records)) return [];
+    const parsedRecords: unknown = JSON.parse(dataStr);
+    if (!Array.isArray(parsedRecords)) return [];
+    const records = parsedRecords.filter(isBetRecord);
 
     // Migrate from legacy format if needed
     if (readStorage(LEGACY_SIG_KEY)) {
-      await internalSaveHistory(records as BetRecord[]);
+      await internalSaveHistory(records);
       try {
         removeStorage(LEGACY_SIG_KEY);
       } catch {
@@ -112,7 +126,7 @@ async function internalGetHistory(): Promise<BetRecord[]> {
       }
     }
 
-    return records as BetRecord[];
+    return records;
   } catch {
     return [];
   }
