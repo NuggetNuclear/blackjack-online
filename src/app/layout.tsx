@@ -1,20 +1,16 @@
 import type { Metadata, Viewport } from "next";
-import { Fredoka, Outfit } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { LanguageProvider } from "@/shared/i18n/useLanguage";
 
-const display = Fredoka({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-display",
+/** Allo (SIL OFL 1.1): variable weight, optical size and roundness ("ROND"). */
+const allo = localFont({
+  src: "../../node_modules/allo-font/fonts/webfonts/AlloVariable.woff2",
+  weight: "100 900",
+  style: "normal",
+  variable: "--font-allo",
   display: "swap",
-});
-
-const ui = Outfit({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-outfit",
-  display: "swap",
+  fallback: ["system-ui", "Segoe UI", "sans-serif"],
 });
 
 export const viewport: Viewport = {
@@ -35,7 +31,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={`${display.variable} ${ui.variable}`}>
+    <html lang="es" className={allo.variable}>
       <body>
         <LanguageProvider>
           {children}

@@ -16,7 +16,7 @@
 .entry-header {
   position: relative; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 16px;
   min-height: 72px; padding: 12px clamp(20px, 4vw, 56px);
-  border-bottom: 4px solid #070f20; background: var(--casino-header);
+  background: linear-gradient(180deg, #131d33, #0d1526); box-shadow: 0 8px 22px rgb(0 0 0 / .4);
 }
 .entry-header .entry-language { min-height: 44px; }
 .entry-stage {
@@ -36,7 +36,7 @@
 .entry-field { min-width: 0; display: grid; gap: 8px; color: var(--entry-text); font-size: 14px; font-weight: 700; }
 .entry-input {
   width: 100%; min-width: 0; min-height: 52px; padding: 12px 16px;
-  border: 1px solid var(--entry-line); border-radius: 16px;
+  border: 1.5px solid var(--entry-line); border-radius: var(--r-md);
   background: var(--entry-field); color: var(--entry-text);
   font-family: inherit; font-size: 16px; font-weight: 400; line-height: 1.4;
   box-shadow: inset 0 2px 4px rgb(0 0 0 / .2);
@@ -50,22 +50,41 @@
 .entry-modes, .entry-room-modes { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .entry-modes button, .entry-room-modes button {
   min-width: 0; min-height: 48px; padding: 9px;
-  border: 3px solid #082712; border-bottom-width: 5px; border-radius: 14px;
+  border: 0; border-radius: var(--r-md);
   background: #14502a; color: var(--entry-text); font: inherit; font-size: 14px; font-weight: 700; line-height: 1.3;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); cursor: pointer;
+  box-shadow: var(--lip), var(--ring); cursor: pointer; transition: background-color .15s, box-shadow .15s, transform .1s;
 }
-.entry-modes button[aria-pressed='true'], .entry-room-modes button[aria-pressed='true'] { border-color: #c4a346; background: #1c6833; color: #f8fcf8; }
+.entry-modes button[aria-pressed='true'], .entry-room-modes button[aria-pressed='true'] { background: #1a7a3a; color: #fff; box-shadow: var(--lip), 0 0 0 2px #facc15, 0 0 16px rgb(250 204 21 / .22); }
 .entry-modes button:hover, .entry-room-modes button:hover { background: #23753a; }
-.entry-modes button:active, .entry-room-modes button:active { transform: translateY(2px); border-bottom-width: 3px; }
+.entry-modes button:active, .entry-room-modes button:active { transform: translateY(2px); box-shadow: var(--lip-pressed), var(--ring); }
 .entry-room-modes button { min-height: 44px; padding: 8px; background: #0d3420; font-size: 13px; }
 .entry-join-fields { display: grid; gap: 8px; }
 .entry-checkbox { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--entry-muted); font-size: 14px; font-weight: 400; cursor: pointer; }
-.entry-checkbox input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--casino-gold); }
+.entry-checkbox input {
+  -webkit-appearance: none; appearance: none; display: grid; place-items: center; flex-shrink: 0;
+  width: 24px; height: 24px; margin: 0; border-radius: var(--r-xs); cursor: pointer;
+  background: var(--entry-field); box-shadow: inset 0 0 0 1.5px var(--entry-line), inset 0 2px 4px rgb(0 0 0 / .25);
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+.entry-checkbox input::after {
+  content: ""; width: 16px; height: 16px; transform: scale(0); transition: transform .15s cubic-bezier(.2, 1.4, .4, 1);
+  background: #1f1503;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.entry-checkbox input:hover { box-shadow: inset 0 0 0 1.5px #e1ece4, inset 0 2px 4px rgb(0 0 0 / .25); }
+.entry-checkbox input:checked { background: #facc15; box-shadow: var(--lip), 0 0 12px rgb(250 204 21 / .3); }
+.entry-checkbox input:checked::after { transform: scale(1); }
+.entry-checkbox input:disabled { cursor: wait; opacity: .6; }
+@media (forced-colors: active) {
+  .entry-checkbox input { border: 2px solid CanvasText; }
+  .entry-checkbox input::after { background: CanvasText; }
+}
 .entry-rules { margin: 0; }
 .entry-rules summary { display: list-item; min-height: 44px; padding: 10px 0; color: var(--entry-muted); font-size: 14px; cursor: pointer; }
 .entry-rules .entry-hint { padding-bottom: 8px; }
 .entry-hint { margin: 0; color: var(--entry-muted); font-size: 12px; font-weight: 400; line-height: 1.5; }
-.entry-error { margin: 0; padding: 8px 12px; border-left: 3px solid #f5b9b2; border-radius: 4px; background: #492921; color: #ffded9; font-size: 13px; font-weight: 400; line-height: 1.5; }
+.entry-error { margin: 0; padding: 10px 14px; border: 1px solid rgb(245 185 178 / .45); border-radius: var(--r-sm); background: #492921; color: #ffded9; font-size: 13px; font-weight: 400; line-height: 1.5; }
 .entry-feedback { display: grid; gap: 10px; margin-top: 14px; }
 .entry-feedback:empty { margin: 0; }
 .entry-screen .entry-button {
@@ -84,7 +103,7 @@
 .entry-players { margin: 22px 0; }
 .entry-players h3 { margin: 0 0 10px; color: var(--entry-text); font-size: 14px; font-weight: 700; }
 .entry-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
-.entry-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid #416e4e; border-radius: 12px; background: #0c321f; color: var(--entry-text); font-size: 14px; }
+.entry-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 44px; padding: 10px 14px; border: 1px solid rgb(255 255 255 / .1); border-radius: var(--r-sm); background: rgb(0 0 0 / .22); color: var(--entry-text); font-size: 14px; }
 .entry-list li > :first-child { overflow-wrap: anywhere; min-width: 0; }
 .entry-badge { color: #fde68a; font-size: 12px; }
 .entry-actions { display: grid; gap: 12px; }
@@ -92,7 +111,7 @@
   .entry-header { min-height: 56px; padding: 8px 16px; }
   .entry-header .casino-brand__name { font-size: 18px; }
   .entry-stage { padding: 20px 24px max(32px, env(safe-area-inset-bottom)); }
-  .entry-screen { --rim-top: 64px; --rim-bottom: 10px; --rim-x: 8px; --rim-radius: 32px; }
+  .entry-screen { --rim-top: 64px; --rim-bottom: 10px; --rim-x: 8px; }
 }
 @media (max-width: 400px) {
   .entry-header { padding-inline: 16px; gap: 10px; }
@@ -121,5 +140,5 @@
 }
 @media (max-height: 540px) {
   .entry-art { display: none; }
-  .entry-screen { --rim-top: 58px; --rim-bottom: 8px; --rim-x: 8px; --rim-radius: 26px; }
+  .entry-screen { --rim-top: 58px; --rim-bottom: 8px; --rim-x: 8px; }
 }

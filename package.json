@@ -13,6 +13,7 @@
     "test:ui": "tsx --test src/tests/*.test.tsx"
   },
   "dependencies": {
+    "allo-font": "^1.2.5",
     "next": "^16.5.3",
     "peerjs": "^1.5.5",
     "react": "^19.3.1",
