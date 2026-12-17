@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "./table-surface.css";
+@import "./casino.css";
 @import "./entry.css";
 
 :root {
@@ -9,7 +9,7 @@
   --surface-border: rgba(255, 255, 255, 0.1);
   --surface-strong: rgba(4, 17, 12, 0.78);
   --gold-soft: rgba(250, 204, 21, 0.18);
-  --font-ui: "Avenir Next", "Trebuchet MS", "Segoe UI", sans-serif;
+  --font-ui: var(--font-outfit), "Avenir Next", "Segoe UI", sans-serif;
   --font-geist-mono: "JetBrains Mono", "SFMono-Regular", "Fira Code", "Consolas", monospace;
 }
 
@@ -21,10 +21,7 @@
 }
 
 body {
-  background:
-    radial-gradient(circle at top, rgba(39, 123, 72, 0.28), transparent 28%),
-    radial-gradient(circle at bottom left, rgba(120, 53, 15, 0.22), transparent 24%),
-    linear-gradient(180deg, #0b2118 0%, var(--background) 45%, #040b08 100%);
+  background: #12040a;
   color: var(--foreground);
   font-family: var(--font-ui);
   font-synthesis: none;
@@ -65,38 +62,6 @@ select {
 }
 
 /* ===== Card Animations ===== */
-@keyframes cardSlide {
-  from {
-    transform: translate(-40vw, -25vh) rotate(-25deg) scale(0.15);
-    opacity: 0;
-  }
-  40% {
-    opacity: 1;
-  }
-  75% {
-    transform: translate(4px, 2px) rotate(1.5deg) scale(1.05);
-  }
-  to {
-    transform: translate(0, 0) rotate(0) scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes cardDrop {
-  from {
-    transform: translateY(-30px) scale(1.15) rotate(-3deg);
-    opacity: 0.6;
-  }
-  60% {
-    transform: translateY(3px) scale(0.97) rotate(1deg);
-    opacity: 1;
-  }
-  to {
-    transform: translateY(0) scale(1) rotate(0);
-    opacity: 1;
-  }
-}
-
 /* ===== Chip Animations ===== */
 @keyframes chipSlide {
   from {
@@ -165,20 +130,7 @@ select {
   100% { transform: scale(1); }
 }
 
-/* ===== Wiggle ===== */
-@keyframes wiggle {
-  0%, 100% { transform: rotate(0deg); }
-  25% { transform: rotate(-4deg); }
-  75% { transform: rotate(4deg); }
-}
-
 /* ===== Tailwind animation utilities ===== */
-.animate-card-slide {
-  animation: cardSlide 0.55s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-.animate-card-drop {
-  animation: cardDrop 0.35s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
 .animate-chip-slide {
   animation: chipSlide 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
@@ -194,9 +146,6 @@ select {
 .animate-bounce-in {
   animation: bounceIn 0.5s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-.animate-wiggle {
-  animation: wiggle 0.4s ease-in-out;
-}
 
 /* ===== Fire Glow for All-In ===== */
 @keyframes fireGlow {
@@ -206,29 +155,6 @@ select {
   50% {
     box-shadow: 0 0 18px rgba(255,100,0,0.9), 0 0 40px rgba(255,60,0,0.5), 0 0 60px rgba(255,0,0,0.2), 0 5px 0 #991b1b;
   }
-}
-.btn-fire {
-  animation: fireGlow 1.5s ease-in-out infinite;
-}
-.btn-fire:disabled {
-  animation: none;
-}
-
-/* ===== Cartoon text outline ===== */
-.text-outline {
-  text-shadow:
-    -2px -2px 0 rgba(0,0,0,0.4),
-    2px -2px 0 rgba(0,0,0,0.4),
-    -2px 2px 0 rgba(0,0,0,0.4),
-    2px 2px 0 rgba(0,0,0,0.4);
-}
-
-.text-outline-sm {
-  text-shadow:
-    -1px -1px 0 rgba(0,0,0,0.35),
-    1px -1px 0 rgba(0,0,0,0.35),
-    -1px 1px 0 rgba(0,0,0,0.35),
-    1px 1px 0 rgba(0,0,0,0.35);
 }
 
 /* ===== Cartoon button base ===== */
@@ -255,27 +181,8 @@ select {
   border-bottom-width: 3px;
 }
 
-.panel-surface {
-  border: 2px solid #416e4e;
-  border-radius: 20px;
-  background:
-    linear-gradient(180deg, rgba(20, 80, 42, 0.96), rgba(10, 39, 25, 0.98));
-  box-shadow:
-    0 20px 50px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px);
-}
-
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

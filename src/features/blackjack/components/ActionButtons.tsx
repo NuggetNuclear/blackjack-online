@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { sounds } from '@/features/blackjack/lib/sounds';
 import { useLanguage } from '@/shared/i18n/useLanguage';
 
@@ -15,6 +15,11 @@ interface ActionButtonsProps {
   onSplit?: () => void;
   canSplit?: boolean;
 }
+
+/** Keyboard shortcuts for desktop players: H, S, D, P (split), R (surrender). */
+const SHORTCUTS: Record<string, 'hit' | 'stand' | 'double' | 'split' | 'surrender'> = {
+  h: 'hit', s: 'stand', d: 'double', p: 'split', r: 'surrender',
+};
 
 export default function ActionButtons({
   onHit,
@@ -42,66 +47,58 @@ export default function ActionButtons({
 
   const isActionBlocked = disabled || locked;
   const doubleDisabled = isActionBlocked || !canDoubleDown;
+  const showSplit = !!(canSplit && onSplit);
+  const showSurrender = !!(canSurrender && onSurrender);
+
+  const hit = useCallback(() => triggerAction(() => { sounds.hit(); onHit(); }), [triggerAction, onHit]);
+  const stand = useCallback(() => triggerAction(() => { sounds.stand(); onStand(); }), [triggerAction, onStand]);
+  const double = useCallback(() => { if (!doubleDisabled) triggerAction(() => { sounds.hit(); onDoubleDown(); }); }, [doubleDisabled, triggerAction, onDoubleDown]);
+  const split = useCallback(() => { if (showSplit && onSplit) triggerAction(() => { sounds.hit(); onSplit(); }); }, [showSplit, triggerAction, onSplit]);
+  const surrender = useCallback(() => { if (showSurrender && onSurrender) triggerAction(() => { sounds.stand(); onSurrender(); }); }, [showSurrender, triggerAction, onSurrender]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, dialog')) return;
+      const action = SHORTCUTS[event.key.toLowerCase()];
+      if (!action) return;
+      event.preventDefault();
+      ({ hit, stand, double, split, surrender })[action]();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hit, stand, double, split, surrender]);
 
   return (
-    <div className="flex max-w-full flex-wrap justify-center gap-1.5 sm:gap-2.5 px-1 sm:px-2 animate-fade-in">
-      <button
-        type="button"
-        onClick={() => triggerAction(() => { sounds.hit(); onHit(); })}
-        disabled={isActionBlocked}
-        className="btn-cartoon min-h-[38px] sm:min-h-[48px] px-4 sm:px-7 py-1.5 sm:py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-600
-          text-white text-xs sm:text-base border-emerald-800"
-      >
-        {t.common.hit}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => triggerAction(() => { sounds.stand(); onStand(); })}
-        disabled={isActionBlocked}
-        className="btn-cartoon min-h-[38px] sm:min-h-[48px] px-4 sm:px-7 py-1.5 sm:py-3 bg-red-600 hover:bg-red-500 disabled:bg-gray-600
-          text-white text-xs sm:text-base border-red-800"
-      >
-        {t.common.stand}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => triggerAction(() => { sounds.hit(); onDoubleDown(); })}
-        disabled={doubleDisabled}
-        aria-disabled={doubleDisabled}
-        className={`btn-cartoon min-h-[38px] sm:min-h-[48px] px-3 sm:px-5 py-1.5 sm:py-3 text-xs sm:text-base ${
-          doubleDisabled
-            ? 'border-gray-800 bg-gray-700 text-white/50'
-            : 'border-amber-700 bg-yellow-400 text-gray-950 hover:bg-yellow-300'
-        }`}
-      >
-        {t.common.double}
-      </button>
-
-      {canSplit && onSplit && (
-        <button
-          type="button"
-          onClick={() => triggerAction(() => { sounds.hit(); onSplit(); })}
-          disabled={isActionBlocked}
-          className="btn-cartoon min-h-[38px] sm:min-h-[48px] px-3 sm:px-5 py-1.5 sm:py-3 bg-[#1c6833] hover:bg-[#23753a] disabled:bg-gray-600
-            text-white text-xs sm:text-base border-[#082712]"
-        >
-          {t.common.split}
+    <div className="actions animate-fade-in">
+      <div className="actions__main">
+        <button type="button" onClick={hit} disabled={isActionBlocked} className="cbtn cbtn--hit" aria-keyshortcuts="H">
+          <span className="cbtn__glyph" aria-hidden="true">＋</span>
+          {t.common.hit}
         </button>
-      )}
-
-      {canSurrender && onSurrender && (
-        <button
-          type="button"
-          onClick={() => triggerAction(() => { sounds.stand(); onSurrender(); })}
-          disabled={isActionBlocked}
-          className="btn-cartoon min-h-[38px] sm:min-h-[48px] px-3 sm:px-5 py-1.5 sm:py-3 bg-amber-700 hover:bg-amber-600 disabled:bg-gray-600
-            text-white text-xs sm:text-base border-amber-900"
-        >
-          {t.common.surrender}
+        <button type="button" onClick={stand} disabled={isActionBlocked} className="cbtn cbtn--stand" aria-keyshortcuts="S">
+          <span className="cbtn__glyph" aria-hidden="true">✋</span>
+          {t.common.stand}
         </button>
-      )}
+      </div>
+      <div className="actions__extra">
+        <button type="button" onClick={double} disabled={doubleDisabled} className="cbtn cbtn--double" aria-keyshortcuts="D">
+          <span className="cbtn__glyph" aria-hidden="true">×2</span>
+          {t.common.double}
+        </button>
+        {showSplit && (
+          <button type="button" onClick={split} disabled={isActionBlocked} className="cbtn cbtn--split" aria-keyshortcuts="P">
+            <span className="cbtn__glyph" aria-hidden="true">⇆</span>
+            {t.common.split}
+          </button>
+        )}
+        {showSurrender && (
+          <button type="button" onClick={surrender} disabled={isActionBlocked} className="cbtn cbtn--surrender" aria-keyshortcuts="R">
+            <span className="cbtn__glyph" aria-hidden="true">⚑</span>
+            {t.common.surrender}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

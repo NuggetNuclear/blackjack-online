@@ -30,33 +30,20 @@ export default function InsurancePrompt({
   if (firstHand.insuranceBet > 0 || firstHand.insuranceDecided) return null;
   if (insurancePromptDismissed) return null;
 
+  const cost = Math.floor(firstHand.bet / 2);
+
   return (
-    <div className="relative z-40 flex w-full justify-center px-2 animate-fade-in">
-      <div className="panel-surface flex w-full max-w-[280px] sm:max-w-sm flex-col items-center gap-1.5 sm:gap-2.5 border-2 border-yellow-500/70 px-3 py-2 sm:px-4 sm:py-3 shadow-2xl">
-        <div className="text-yellow-300 font-bold text-center">
-          <p className="text-xs sm:text-base uppercase tracking-wider text-outline-sm">{t.game.insurancePrompt}</p>
-          <p className="text-[11px] sm:text-sm text-white/85 tabular-nums">
-            {t.game.insuranceCost}{formatCurrency(Math.floor(firstHand.bet / 2))}
-          </p>
-        </div>
-        <div className="flex w-full gap-2 sm:gap-2.5">
-          <button
-            type="button"
-            onClick={onInsure}
-            disabled={balance < Math.floor(firstHand.bet / 2)}
-            className="btn-cartoon min-h-[36px] sm:min-h-[40px] flex-1 px-3 py-1.5 sm:px-4 sm:py-2 bg-yellow-400 hover:bg-yellow-300 text-gray-950 font-bold text-xs sm:text-sm border-yellow-700 disabled:opacity-50"
-          >
-            {t.game.buyInsurance}
-          </button>
-          <button
-            type="button"
-            onClick={onDecline}
-            className="btn-cartoon min-h-[36px] sm:min-h-[40px] flex-1 px-3 py-1.5 sm:px-4 sm:py-2 bg-[#14502a] hover:bg-[#1c6833] text-white font-bold text-xs sm:text-sm border-[#082712]"
-          >
-            {t.game.decline}
-          </button>
-        </div>
+    <section className="panel-surface offer" aria-label={t.game.insurancePrompt}>
+      <span className="offer__title">{t.game.insurancePrompt}</span>
+      <p className="offer__text">{t.game.insuranceCost}<strong className="text-[var(--brass-100)]">{formatCurrency(cost)}</strong></p>
+      <div className="offer__actions">
+        <button type="button" onClick={onInsure} disabled={balance < cost} className="cbtn cbtn--primary cbtn--sm cbtn--grow">
+          {t.game.buyInsurance}
+        </button>
+        <button type="button" onClick={onDecline} className="cbtn cbtn--ghost cbtn--sm cbtn--grow">
+          {t.game.decline}
+        </button>
       </div>
-    </div>
+    </section>
   );
 }

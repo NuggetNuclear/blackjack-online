@@ -12,8 +12,7 @@
 .entry-screen [hidden] { display: none !important; }
 .entry-screen * { text-shadow: none; }
 .entry-screen .btn-cartoon { text-shadow: none; }
-.entry-screen .casino-surface__rim { top: 82px; bottom: 20px; }
-.entry-screen .casino-surface__felt { top: 100px; bottom: 38px; }
+.entry-screen { --rim-top: 84px; --rim-bottom: 20px; --rim-x: 3%; --rim-radius: 50% / 46%; }
 .entry-header {
   position: relative; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 16px;
   min-height: 72px; padding: 12px clamp(20px, 4vw, 56px);
@@ -26,13 +25,13 @@
   padding: 28px 24px max(40px, env(safe-area-inset-bottom));
 }
 .entry-stack { width: min(100%, 360px); }
-.entry-art { position: relative; height: 122px; margin: 0 0 20px; }
+.entry-art { --card-w: 76px; position: relative; height: 122px; margin: 0 0 20px; }
 .entry-art-card { position: absolute; top: 50%; left: 50%; }
 .entry-art-card--back { transform: translate(-98px, -58px) rotate(-16deg); }
 .entry-art-card--ace { transform: translate(-62px, -53px); }
 .entry-art-card--king { transform: translate(-7px, -44px); }
 .entry-panel { min-width: 0; }
-.entry-heading { margin: 0 0 22px; color: var(--entry-text); text-align: center; font-size: 24px; font-weight: 700; letter-spacing: -.3px; line-height: 1.25; }
+.entry-heading { margin: 0 0 22px; color: var(--entry-text); text-align: center; font-family: var(--font-display-stack); font-size: 26px; font-weight: 700; letter-spacing: -.3px; line-height: 1.25; }
 .entry-fields { min-width: 0; display: grid; gap: 18px; margin: 0; padding: 0; border: 0; }
 .entry-field { min-width: 0; display: grid; gap: 8px; color: var(--entry-text); font-size: 14px; font-weight: 700; }
 .entry-input {
@@ -93,8 +92,7 @@
   .entry-header { min-height: 56px; padding: 8px 16px; }
   .entry-header .casino-brand__name { font-size: 18px; }
   .entry-stage { padding: 20px 24px max(32px, env(safe-area-inset-bottom)); }
-  .entry-screen .casino-surface__rim { inset: 64px 8px 10px; border-radius: 32px; }
-  .entry-screen .casino-surface__felt { inset: 73px 17px 19px; border-radius: 24px; }
+  .entry-screen { --rim-top: 64px; --rim-bottom: 10px; --rim-x: 8px; --rim-radius: 32px; }
 }
 @media (max-width: 400px) {
   .entry-header { padding-inline: 16px; gap: 10px; }
@@ -109,7 +107,7 @@
   .entry-room-modes, .entry-copy-actions { grid-template-columns: 1fr; }
 }
 @media (max-width: 768px) {
-  .entry-art { height: 88px; margin-bottom: 14px; }
+  .entry-art { --card-w: 50px; height: 88px; margin-bottom: 14px; }
   .entry-art-card--back { transform: translate(-56px, -40px) rotate(-16deg); }
   .entry-art-card--ace { transform: translate(-31px, -36px); }
   .entry-art-card--king { transform: translate(6px, -30px); }
@@ -123,6 +121,5 @@
 }
 @media (max-height: 540px) {
   .entry-art { display: none; }
-  .entry-screen .casino-surface__rim { inset: 58px 8px 8px; border-radius: 26px; }
-  .entry-screen .casino-surface__felt { inset: 66px 16px 16px; border-radius: 20px; }
+  .entry-screen { --rim-top: 58px; --rim-bottom: 8px; --rim-x: 8px; --rim-radius: 26px; }
 }

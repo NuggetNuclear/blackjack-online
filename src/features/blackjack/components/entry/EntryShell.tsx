@@ -11,7 +11,7 @@ export default function EntryShell({ children }: { children: ReactNode }) {
   const { language, setLanguage } = useLanguage();
   return (
     <main className="entry-screen casino-scene">
-      <TableSurface bottomInset={28} />
+      <TableSurface />
       <header className="entry-header">
         <CasinoBrand heading />
         <LanguageToggle language={language} onToggle={() => setLanguage(language === 'es' ? 'en' : 'es')} className="entry-language" />
