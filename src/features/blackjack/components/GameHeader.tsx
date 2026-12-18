@@ -10,9 +10,11 @@ import { useLanguage } from '@/shared/i18n/useLanguage';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
 import { formatCurrency } from '@/shared/lib/format';
 
+import { options, type PresentationProps } from '../lib/presentation';
+
 const BOTTOM_OFFSET_OPTIONS = [0, 16, 32] as const;
 
-interface GameHeaderProps {
+interface GameHeaderProps extends PresentationProps {
   roomCode: string;
   copied: boolean;
   isSpectator: boolean;
@@ -20,8 +22,6 @@ interface GameHeaderProps {
   leaderName: string;
   autoplay: AutoplayConfig;
   onAutoplayChange: (cfg: AutoplayConfig) => void;
-  soundOn: boolean;
-  setSoundOn: (s: boolean) => void;
   bottomOffsetIndex: number;
   setBottomOffsetIndex: (i: number) => void;
   onCopyLink: () => void;
@@ -51,8 +51,8 @@ export default function GameHeader({
   leaderName,
   autoplay,
   onAutoplayChange,
-  soundOn,
-  setSoundOn,
+  preferences,
+  toggle,
   bottomOffsetIndex,
   setBottomOffsetIndex,
   onCopyLink,
@@ -159,18 +159,17 @@ export default function GameHeader({
                 </button>
               )}
 
-              <div className="flex min-h-[40px] items-center justify-between gap-4">
-                <span className="text-[13px] font-semibold text-white/90">{t.header.sound}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={soundOn}
-                  aria-label={t.header.sound}
-                  onClick={() => setSoundOn(!soundOn)}
-                  className="switch"
-                />
+              <div className="media-options">
+                {options.map(key => (
+                  <button key={key} type="button" role="switch"
+                    aria-checked={preferences[key]}
+                    disabled={!preferences.sound && key !== 'sound' && key !== 'film'}
+                    onClick={() => toggle(key)}>
+                    {t.header[key]}
+                    <span className="switch" aria-hidden />
+                  </button>
+                ))}
               </div>
-
               <div className="flex min-h-[40px] items-center justify-between gap-3">
                 <span className="text-[13px] font-semibold text-white/90">EN / ES</span>
                 <LanguageToggle language={language} onToggle={toggleLanguage} className="hud-btn" />

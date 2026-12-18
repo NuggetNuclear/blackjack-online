@@ -1,5 +1,6 @@
 'use client';
 
+import { UserIcon, UsersIcon, SlidersHorizontalIcon, CaretDownIcon, PlayIcon, SpadeIcon } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import type { RoomSettings } from '@/features/blackjack/lib/blackjack';
@@ -37,7 +38,7 @@ export default function LobbyScreen({
   const nameRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   // Invitations arrive after the stable server render and override the solo default.
   const action = choice ?? (inputRoomCode ? 'join' : 'solo');
   const busy = pendingAction !== null;
@@ -70,8 +71,8 @@ export default function LobbyScreen({
     : spectator ? t.lobby.joinSpectator : t.lobby.joinRoom;
 
   return (
-    <EntryShell>
-      <h2 className="entry-heading">{t.entry.title}</h2>
+    <EntryShell balance={balance}>
+      <h2 className="entry-heading"><SpadeIcon weight="fill" aria-hidden />{t.entry.title}<SpadeIcon weight="fill" aria-hidden /></h2>
       <form onSubmit={(event) => void handleSubmit(event)} noValidate aria-busy={busy}>
         <fieldset className="entry-fields" disabled={busy}>
           <div className="entry-field">
@@ -82,8 +83,8 @@ export default function LobbyScreen({
             {activeError?.field === 'name' && <p id="entry-name-error" className="entry-error" role="alert">{errorText}</p>}
           </div>
           <fieldset className="entry-modes" aria-label={t.entry.title}>
-            <button type="button" aria-pressed={action === 'solo'} onClick={() => select('solo')}>{t.lobby.playSolo}</button>
-            <button type="button" aria-pressed={action !== 'solo'} onClick={() => select(inputRoomCode ? 'join' : 'create')}>{t.entry.friends}</button>
+            <button type="button" aria-pressed={action === 'solo'} onClick={() => select('solo')}><UserIcon weight="fill" aria-hidden />{t.entry.solo}</button>
+            <button type="button" aria-pressed={action !== 'solo'} onClick={() => select(inputRoomCode ? 'join' : 'create')}><UsersIcon weight="fill" aria-hidden />{t.entry.friends}</button>
           </fieldset>
           {action !== 'solo' && (
             <fieldset className="entry-room-modes" aria-label={t.common.roomCode}>
@@ -107,7 +108,7 @@ export default function LobbyScreen({
           )}
           {action !== 'join' && (
             <details className="entry-rules">
-              <summary>{t.entry.rules}</summary>
+              <summary><SlidersHorizontalIcon weight="bold" aria-hidden />{t.entry.rules}<CaretDownIcon weight="bold" aria-hidden /></summary>
               <label className="entry-checkbox"><input type="checkbox" checked={roomSettings.insuranceEnabled}
                 onChange={(event) => setRoomSettings((current) => ({ ...current, insuranceEnabled: event.target.checked }))} />{t.lobby.insuranceRule}</label>
               <p className="entry-hint">{t.entry.insuranceHint}</p>
@@ -116,11 +117,10 @@ export default function LobbyScreen({
               <p className="entry-hint">{t.entry.surrenderHint}</p>
             </details>
           )}
-          <EntryButton type="submit" variant="primary">{submitText}</EntryButton>
+          <EntryButton type="submit" variant="primary"><PlayIcon weight="fill" aria-hidden />{submitText}</EntryButton>
         </fieldset>
         {activeError?.field === 'connection' && <p className="entry-error entry-feedback" role="alert">{errorText}</p>}
         {busy && <div className="entry-feedback"><output className="entry-hint" aria-live="polite">{submitText}</output><EntryButton variant="text" onClick={onCancelEntry}>{t.entry.cancel}</EntryButton></div>}
-        <p className="entry-balance"><span>{t.common.balance}</span><strong>{new Intl.NumberFormat(language).format(balance)} {t.entry.chips}</strong></p>
       </form>
     </EntryShell>
   );

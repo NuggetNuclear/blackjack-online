@@ -8,6 +8,8 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { LanguageProvider } from '@/shared/i18n/useLanguage';
 import LobbyScreen, { type LobbyScreenProps } from '@/features/blackjack/screens/LobbyScreen';
+import Card from '@/features/blackjack/components/Card';
+import TableSurface from '@/features/blackjack/components/TableSurface';
 import GameRoom from '@/features/blackjack/screens/GameRoom';
 import ConfirmModal from '@/features/blackjack/components/ConfirmModal';
 import WaitingRoomScreen from '@/features/blackjack/screens/WaitingRoomScreen';
@@ -19,7 +21,9 @@ import { P2PConnection, type GameMessage } from '@/features/blackjack/lib/p2p';
 import { createInitialGameState, createEmptyHand, DEFAULT_ROOM_SETTINGS, type GameState } from '@/features/blackjack/lib/blackjack';
 import { getBalance, setBalance } from '@/features/blackjack/lib/wallet';
 import { clearHistory, getHistory } from '@/features/blackjack/lib/history';
-import { sounds } from '@/features/blackjack/lib/sounds';
+import { readPresentation, saveOption } from '@/features/blackjack/lib/presentation';
+import { voiceCues } from '@/features/blackjack/lib/voiceCues';
+import { sounds, speechEnvelope } from '@/features/blackjack/lib/sounds';
 import { readStorage, writeStorage, removeStorage } from '@/shared/lib/storage';
 
 const roots: Root[] = [];
@@ -351,5 +355,69 @@ describe('session results, dialog, and unavailable storage', () => {
     const { container } = await mount(<GameRoom />);
     await settle();
     assert.ok(container.querySelector('#entry-name'));
+  });
+});
+
+describe('illustrated table', () => {
+  it('shows the correct number of pips and keeps both indices on number cards', async () => {
+    const ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10'] as const;
+    const { container } = await mount(<>{ranks.map(rank =>
+      <Card key={rank} card={{ rank, suit: 'clubs', faceUp: true }} />)}</>);
+    const cards = container.querySelectorAll('.pcard');
+    assert.equal(cards.length, ranks.length);
+    cards.forEach((card, i) => {
+      assert.equal(card.querySelectorAll('.pcard__pips text').length, Number(ranks[i]));
+      assert.equal(card.querySelectorAll('.pcard__corner').length, 2);
+    });
+  });
+
+  it('keeps the illustration and rank out of the DOM until the hole card is revealed', async () => {
+    const king = { rank: 'K', suit: 'hearts', faceUp: false } as const;
+    const { container, render } = await mount(<Card card={king} />);
+    assert.equal(container.textContent, '');
+    assert.equal(container.querySelector('[data-rank]'), null);
+    await render(<Card card={{ ...king, faceUp: true }} />);
+    assert.ok(container.querySelector('.pcard__royal[data-rank=K]'));
+    assert.equal(container.querySelector('.sr-only')?.textContent, 'K♥');
+  });
+
+  it('only prints the insurance payout when the table offers it', async () => {
+    const { container, render } = await mount(<TableSurface showRules insurance={false} />);
+    assert.equal(container.querySelectorAll('textPath').length, 2);
+    await render(<TableSurface showRules insurance />);
+    assert.equal(container.querySelectorAll('textPath').length, 3);
+    await render(<TableSurface showRules={false} insurance />);
+    assert.equal(container.querySelector('textPath'), null);
+  });
+});
+
+describe('table audio and film', () => {
+  it('retains the existing master mute and keeps the TV independent', () => {
+    writeStorage('bj_sound', 'off');
+    assert.equal(readPresentation().sound, false);
+    assert.equal(readPresentation().film, true);
+    saveOption('film', false);
+    saveOption('voice', false);
+    saveOption('sound', true);
+    assert.deepEqual(readPresentation(), {
+      sound: true, music: true, effects: true, voice: false, film: false,
+    });
+  });
+
+  it('tracks speech energy only inside the current line', () => {
+    const pcm = new Float32Array([1, 1, 0, 0, .5, -.5, 0, 0, 1, 1]);
+    assert.deepEqual(speechEnvelope(pcm, 40, .05, .15), [0, .5, 0]);
+  });
+
+  it('isolates each voice line from its neighbors in both tracks', () => {
+    for (const lang of ['es', 'en'] as const) {
+      let end = 0;
+      for (const clip of Object.values(voiceCues).flat()) {
+        const [, start, length] = clip[lang];
+        assert.ok(start >= end);
+        assert.ok(length > 0);
+        end = start + length;
+      }
+    }
   });
 });

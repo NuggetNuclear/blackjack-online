@@ -24,7 +24,7 @@ body {
   background: #12040a;
   color: var(--foreground);
   font-family: var(--font-ui);
-  font-variation-settings: "ROND" 85;
+  font-variation-settings: "ROND" 100;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -81,44 +81,6 @@ select {
   }
 }
 
-/* ===== Money Rain ===== */
-@keyframes moneyFall {
-  0% {
-    transform: translateY(-60px) rotate(0deg);
-    opacity: 0;
-  }
-  10% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(110vh) rotate(720deg);
-    opacity: 0;
-  }
-}
-
-@keyframes moneyRotate {
-  0% { transform: rotateY(0deg); }
-  50% { transform: rotateY(180deg); }
-  100% { transform: rotateY(360deg); }
-}
-
-/* ===== Vignette & Shake ===== */
-@keyframes vignetteFlash {
-  0% { opacity: 0; }
-  30% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
-@keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  15% { transform: translateX(-8px) rotate(-1deg); }
-  30% { transform: translateX(7px) rotate(1deg); }
-  45% { transform: translateX(-5px) rotate(-0.5deg); }
-  60% { transform: translateX(4px) rotate(0.5deg); }
-  75% { transform: translateX(-2px); }
-  90% { transform: translateX(1px); }
-}
-
 /* ===== Fade In ===== */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(12px) scale(0.95); }
@@ -137,27 +99,11 @@ select {
 .animate-chip-slide {
   animation: chipSlide 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-.animate-money-fall {
-  animation: moneyFall 2.5s ease-in both;
-}
-.animate-shake {
-  animation: shake 0.5s ease-out;
-}
 .animate-fade-in {
   animation: fadeIn 0.35s ease-out both;
 }
 .animate-bounce-in {
   animation: bounceIn 0.5s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-
-/* ===== Fire Glow for All-In ===== */
-@keyframes fireGlow {
-  0%, 100% {
-    box-shadow: 0 0 8px rgba(255,100,0,0.6), 0 0 20px rgba(255,60,0,0.3), 0 5px 0 #991b1b;
-  }
-  50% {
-    box-shadow: 0 0 18px rgba(255,100,0,0.9), 0 0 40px rgba(255,60,0,0.5), 0 0 60px rgba(255,0,0,0.2), 0 5px 0 #991b1b;
-  }
 }
 
 /* ===== Cartoon button base ===== */

@@ -70,6 +70,7 @@ export default function BottomControls({
   const { t } = useLanguage();
   const activeHand = myPlayer?.hands[myPlayer.activeHandIndex];
   const { phase } = gameState;
+  const result = myPlayer?.hands.length === 1 ? myPlayer.hands[0].result : undefined;
   const autoRunning = autoplay.enabled && autoplayRoundActive;
   const canBet = phase === 'betting' && !!myPlayer && !myPlayer.ready && !isSpectator && (!autoplay.enabled || autoplay.autoBet === 0);
 
@@ -152,17 +153,20 @@ export default function BottomControls({
       )}
 
       {phase === 'results' && !isSpectator && (
-        <div className="flex w-full flex-col items-center gap-2.5 animate-fade-in">
-          <div className="status-row status-row--center">
-            <span className="status-row__label">{t.controls.nextRoundIn} {nextRoundSecondsLeft}s</span>
+        <div className="round-finale">
+          {result && <strong className="round-finale__title" data-result={result}>{t.finale[result]}</strong>}
+          <div className="round-finale__controls">
+            <div className="status-row status-row--center">
+              <span className="status-row__label">{t.controls.nextRoundIn} {nextRoundSecondsLeft}s</span>
+            </div>
+            {isHost && !autoplay.enabled ? (
+              <button type="button" onClick={onNewRound} className="cbtn cbtn--primary w-full max-w-xs">
+                {t.controls.newRound}
+              </button>
+            ) : (
+              <p className="dock-note">{autoplay.enabled ? t.autoplay.active : t.controls.waitingForNewRound}</p>
+            )}
           </div>
-          {isHost && !autoplay.enabled ? (
-            <button type="button" onClick={onNewRound} className="cbtn cbtn--primary w-full max-w-xs">
-              {t.controls.newRound}
-            </button>
-          ) : (
-            <p className="dock-note">{autoplay.enabled ? t.autoplay.active : t.controls.waitingForNewRound}</p>
-          )}
         </div>
       )}
     </>

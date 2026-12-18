@@ -68,13 +68,14 @@ function HandDisplay({
   if (isDealer) classes.push('hand--dealer');
   if (active) classes.push('hand--active');
   if (peer) classes.push('hand--peer');
+  if (result === 'lose') classes.push('hand--lost');
 
   const showChips = !isDealer && !hideChips && (hand.bet > 0 || showSpot);
   const net = payout !== undefined && result && result !== 'lose' ? payout - hand.bet : 0;
 
   return (
     <div className={classes.join(' ')}>
-      {(label || shouldShowValue) && (
+      {(label || shouldShowValue || result) && (
         <div className="hand__head">
           {label && <span className="hand__label">{label}</span>}
           {shouldShowValue && (
@@ -82,6 +83,12 @@ function HandDisplay({
               {hand.blackjack && !hasFaceDown ? valueTag : value}
               {valueTag && !hand.blackjack && <span className="hand-value__tag">{valueTag}</span>}
             </span>
+          )}
+          {result && (
+            <output className={`hand-outcome hand-outcome--${result}`}>
+              {resultLabels[result]}
+              {net > 0 && <span className="hand-outcome__amount">+{formatCurrency(net)}</span>}
+            </output>
           )}
         </div>
       )}
@@ -92,16 +99,9 @@ function HandDisplay({
             key={`${card.rank}-${card.suit}-${i}`}
             card={card}
             index={i}
-            animationType={hand.stood && !hand.busted && !isDealer ? 'drop' : 'slide'}
           />
         ))}
         {hand.cards.length === 0 && <div className="hand-slot" />}
-        {result && (
-          <output className={`hand-result hand-result--${result}`}>
-            {resultLabels[result]}
-            {net > 0 && <small>+{formatCurrency(net)}</small>}
-          </output>
-        )}
       </div>
 
       {showChips && <ChipStack total={hand.bet} small={small} />}

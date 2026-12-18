@@ -1,6 +1,6 @@
 {
   "name": "blackjack-online",
-  "version": "1.2.2",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -13,6 +13,8 @@
     "test:ui": "tsx --test src/tests/*.test.tsx"
   },
   "dependencies": {
+    "@fontsource/lilita-one": "^5.3.1",
+    "@phosphor-icons/react": "^2.1.10",
     "allo-font": "^1.2.5",
     "next": "^16.5.3",
     "peerjs": "^1.5.5",

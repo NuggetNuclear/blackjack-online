@@ -17,3 +17,4 @@ export const IconAuto = (p: IconProps) => <Icon {...p}><path d="M21 12a9 9 0 1 1
 export const IconHistory = (p: IconProps) => <Icon {...p}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></Icon>;
 export const IconLink = (p: IconProps) => <Icon {...p}><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></Icon>;
 export const IconCrown = (p: IconProps) => <Icon {...p}><path d="M3 7l4 4 5-6 5 6 4-4-2 11H5L3 7Z" /></Icon>;
+export const IconHand = (p: IconProps) => <Icon {...p}><path d="M18 11V6a2 2 0 0 0-4 0v5" /><path d="M14 10V4a2 2 0 0 0-4 0v6" /><path d="M10 10.5V6a2 2 0 0 0-4 0v8" /><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15" /></Icon>;

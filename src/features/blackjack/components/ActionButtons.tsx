@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { sounds } from '@/features/blackjack/lib/sounds';
 import { useLanguage } from '@/shared/i18n/useLanguage';
+import { IconHand } from '@/features/blackjack/components/Icons';
 
 interface ActionButtonsProps {
   onHit: () => void;
@@ -50,11 +50,11 @@ export default function ActionButtons({
   const showSplit = !!(canSplit && onSplit);
   const showSurrender = !!(canSurrender && onSurrender);
 
-  const hit = useCallback(() => triggerAction(() => { sounds.hit(); onHit(); }), [triggerAction, onHit]);
-  const stand = useCallback(() => triggerAction(() => { sounds.stand(); onStand(); }), [triggerAction, onStand]);
-  const double = useCallback(() => { if (!doubleDisabled) triggerAction(() => { sounds.hit(); onDoubleDown(); }); }, [doubleDisabled, triggerAction, onDoubleDown]);
-  const split = useCallback(() => { if (showSplit && onSplit) triggerAction(() => { sounds.hit(); onSplit(); }); }, [showSplit, triggerAction, onSplit]);
-  const surrender = useCallback(() => { if (showSurrender && onSurrender) triggerAction(() => { sounds.stand(); onSurrender(); }); }, [showSurrender, triggerAction, onSurrender]);
+  const hit = useCallback(() => triggerAction(onHit), [triggerAction, onHit]);
+  const stand = useCallback(() => triggerAction(onStand), [triggerAction, onStand]);
+  const double = useCallback(() => { if (!doubleDisabled) triggerAction(onDoubleDown); }, [doubleDisabled, triggerAction, onDoubleDown]);
+  const split = useCallback(() => { if (showSplit && onSplit) triggerAction(onSplit); }, [showSplit, triggerAction, onSplit]);
+  const surrender = useCallback(() => { if (showSurrender && onSurrender) triggerAction(onSurrender); }, [showSurrender, triggerAction, onSurrender]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -77,7 +77,7 @@ export default function ActionButtons({
           {t.common.hit}
         </button>
         <button type="button" onClick={stand} disabled={isActionBlocked} className="cbtn cbtn--stand" aria-keyshortcuts="S">
-          <span className="cbtn__glyph" aria-hidden="true">✋</span>
+          <IconHand className="cbtn__icon" aria-hidden="true" />
           {t.common.stand}
         </button>
       </div>

@@ -9,6 +9,7 @@ import {
   dealerShowsAce,
   type PlayerState,
 } from '@/features/blackjack/lib/blackjack';
+import { readPresentation, saveOption, type Option } from '../lib/presentation';
 import { sounds } from '@/features/blackjack/lib/sounds';
 import type { AutoplayConfig } from '@/features/blackjack/types/autoplay';
 import { useRoomConnection } from '@/features/blackjack/hooks/useRoomConnection';
@@ -28,7 +29,7 @@ import { isBettingOpen } from '@/features/blackjack/lib/clock';
 const BOTTOM_OFFSET_OPTIONS = [0, 16, 32] as const;
 const BOTTOM_OFFSET_STORAGE_KEY = 'bj_bottom_offset_index';
 const BOTTOM_OFFSET_CHANGE_EVENT = 'bj-bottom-offset-change';
-const SOUND_STORAGE_KEY = 'bj_sound';
+
 const DEFAULT_AUTOPLAY: AutoplayConfig = {
   enabled: false,
   standOn: 17,
@@ -129,14 +130,12 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
 
   // Local UI state not in hooks
   const [currentBet, setCurrentBet] = useState(0);
-  const [soundOn, setSoundOnState] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    return readStorage(SOUND_STORAGE_KEY) !== 'off';
-  });
-  const setSoundOn = useCallback((next: boolean) => {
-    setSoundOnState(next);
-    writeStorage(SOUND_STORAGE_KEY, next ? 'on' : 'off');
-  }, []);
+  const [preferences, setPreferences] = useState(readPresentation);
+  const toggle = (key: Option) => {
+    const next = { ...preferences, [key]: !preferences[key] };
+    saveOption(key, next[key]);
+    setPreferences(next);
+  };
   const [dismissedInsuranceRound, setDismissedInsuranceRound] = useState<number | null>(null);
   const [autoplay, setAutoplay] = useState<AutoplayConfig>(DEFAULT_AUTOPLAY);
   const [confirmModal, setConfirmModal] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
@@ -145,8 +144,22 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
     writeBottomOffsetIndex(nextIndex);
   }, []);
 
-  // Sound toggle
-  useEffect(() => { sounds.setEnabled(soundOn); }, [soundOn]);
+  useEffect(() => { sounds.configure(preferences); }, [preferences]);
+  useEffect(() => {
+    window.addEventListener('pointerdown', sounds.unlock);
+    window.addEventListener('keydown', sounds.unlock);
+    document.addEventListener('visibilitychange', sounds.visibility);
+    return () => {
+      window.removeEventListener('pointerdown', sounds.unlock);
+      window.removeEventListener('keydown', sounds.unlock);
+      document.removeEventListener('visibilitychange', sounds.visibility);
+    };
+  }, []);
+  useEffect(() => {
+    if (screen !== 'game') return;
+    sounds.setTable(true);
+    return () => sounds.setTable(false);
+  }, [screen]);
 
   // ==================== Results Effects (sounds, history, balance sync) ====================
   const { showMoneyRain, showLoseVignette, history } = useResultsEffects({
@@ -163,7 +176,7 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
   // from host state inside useRoomConnection upon sync.
 
   const handleHit = useCallback(() => {
-    sounds.cardDeal();
+    sounds.hit();
     sendAction('hit');
   }, [sendAction]);
 
@@ -173,7 +186,7 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
   }, [sendAction]);
 
   const handleDouble = useCallback(() => {
-    sounds.cardDeal();
+    sounds.double();
     if (!isHostRef.current) {
       const latestPlayer = gameStateRef.current.players[myId];
       const activeHand = latestPlayer?.hands[latestPlayer.activeHandIndex ?? 0];
@@ -185,7 +198,7 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
   }, [balance, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
 
   const handleSurrender = useCallback(() => {
-    sounds.stand();
+    sounds.surrender();
     if (!isHostRef.current) {
       const state = gameStateRef.current;
       const latestPlayer = state.players[myId];
@@ -198,7 +211,7 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
   }, [balance, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
 
   const handleSplit = useCallback(() => {
-    sounds.cardDeal();
+    sounds.split();
     if (!isHostRef.current) {
       const state = gameStateRef.current;
       const latestPlayer = state.players[myId];
@@ -229,11 +242,13 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
         updateOptimisticBalance(balance - cost);
       }
     }
+    sounds.insure();
     sendAction('insure');
     setDismissedInsuranceRound(state.roundNumber);
   }, [balance, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
 
   const handleDeclineInsurance = useCallback(() => {
+    sounds.decline();
     sendAction('decline-insurance');
     setDismissedInsuranceRound(gameStateRef.current.roundNumber);
   }, [gameStateRef, sendAction]);
@@ -395,8 +410,8 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
       canAct={canAct}
       bottomOffsetIndex={bottomOffsetIndex}
       setBottomOffsetIndex={setBottomOffsetIndex}
-      soundOn={soundOn}
-      setSoundOn={setSoundOn}
+      preferences={preferences}
+      toggle={toggle}
       roomCode={roomCode}
       copied={copied}
       connectionStatus={connectionStatus ? t.entry.status[connectionStatus] : ''}

@@ -9,7 +9,7 @@ type Translations = typeof en;
 
 const en = {
   entry: {
-    title: 'Enter', friends: 'With friends', haveCode: 'I have a code', observe: 'Just watch', codeHint: '6 letters or numbers',
+    title: 'New game', solo: 'Solo', friends: 'With friends', haveCode: 'I have a code', observe: 'Just watch', codeHint: '6 letters or numbers',
     namePlaceholder: 'e.g. Alex', chips: 'chips', rules: 'Table rules', insuranceHint: 'Extra bet when the dealer shows an ace.',
     surrenderHint: 'Recover half your bet when you surrender.', surrender: 'Surrender',
     soloPending: 'Preparing table…', createPending: 'Creating room…', joinPending: 'Connecting…', cancel: 'Cancel connection',
@@ -100,7 +100,7 @@ const en = {
     spectateConfirm: 'Switch to spectating?',
     spectateConfirmWithBet: 'Switch to spectating? You will lose your current bet.',
     settings: 'Settings',
-    sound: 'Sound',
+    sound: 'Sound', music: 'Swing music', effects: 'Sound effects', voice: 'Dealer voice', film: 'Vintage TV',
     edgeOffset: 'Edge Offset',
     edgeOff: 'EDGE: OFF',
     edgeMid: 'EDGE: MID',
@@ -143,6 +143,7 @@ const en = {
     otherPlayers: 'Table seats',
     yourHand: 'Your hand',
   },
+  finale: { win: 'You win!', lose: 'You lose!', push: 'Push!', blackjack: 'Blackjack!' },
   results: {
     win: 'WIN!',
     lose: 'LOSE',
@@ -170,7 +171,7 @@ const en = {
 
 const es: Translations = {
   entry: {
-    title: 'Entrar', friends: 'Con amigos', haveCode: 'Tengo un código', observe: 'Solo observar', codeHint: '6 letras o números',
+    title: 'Nueva partida', solo: 'Individual', friends: 'Con amigos', haveCode: 'Tengo un código', observe: 'Solo observar', codeHint: '6 letras o números',
     namePlaceholder: 'Ej. Alex', chips: 'fichas', rules: 'Reglas de la mesa', insuranceHint: 'Apuesta extra si el crupier muestra un as.',
     surrenderHint: 'Recupera media apuesta al retirarte.', surrender: 'Rendición',
     soloPending: 'Preparando mesa…', createPending: 'Creando sala…', joinPending: 'Conectando…', cancel: 'Cancelar conexión',
@@ -209,7 +210,7 @@ const es: Translations = {
     createRoom: 'Crear Sala',
     joinRoom: 'Unirse',
     joinSpectator: 'Entrar como Espectador',
-    playSolo: 'Jugar Solo',
+    playSolo: 'Jugar solo',
     insuranceRule: 'Seguro',
     surrenderRule: 'Rendirse',
     orJoin: 'o unirse',
@@ -261,7 +262,7 @@ const es: Translations = {
     spectateConfirm: '¿Pasar a modo espectador?',
     spectateConfirmWithBet: '¿Pasar a modo espectador? Perderás tu apuesta actual.',
     settings: 'Ajustes',
-    sound: 'Sonido',
+    sound: 'Sonido', music: 'Música swing', effects: 'Efectos de sonido', voice: 'Voz del crupier', film: 'TV vintage',
     edgeOffset: 'Margen',
     edgeOff: 'BORDE: NO',
     edgeMid: 'BORDE: MED',
@@ -304,6 +305,7 @@ const es: Translations = {
     otherPlayers: 'Jugadores en mesa',
     yourHand: 'Tu mano',
   },
+  finale: { win: '¡Ganaste!', lose: '¡Perdiste!', push: '¡Empate!', blackjack: '¡Blackjack!' },
   results: {
     win: '¡GANÓ!',
     lose: 'PERDIÓ',

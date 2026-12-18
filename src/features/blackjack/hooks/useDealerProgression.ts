@@ -20,7 +20,6 @@ import {
   restartPhaseTimer,
   addTableMessage,
 } from '@/features/blackjack/lib/blackjack';
-import { sounds } from '@/features/blackjack/lib/sounds';
 import { useLanguage } from '@/shared/i18n/useLanguage';
 
 interface UseDealerProgressionParams {
@@ -77,7 +76,6 @@ export function useDealerProgression({
         // BUG-FIX: Double-check dealingRef inside the callback — prevents the
         // race where the timeout fires simultaneously with the "all-ready" path.
         if (gameStateRef.current.phase !== 'betting') return;
-        sounds.cardDeal();
         syncGameState(dealInitialCards(gameStateRef.current));
       }, 600);
       return () => {
@@ -102,7 +100,6 @@ export function useDealerProgression({
 
       if (hasActiveBets(gameStateRef.current)) {
         dealingRef.current = true;
-        sounds.cardDeal();
         syncGameState(dealInitialCards(gameStateRef.current));
         return;
       }
@@ -166,7 +163,6 @@ export function useDealerProgression({
       const remaining = Math.max(0, revealWindowMs - (Date.now() - anchor));
       const timer = setTimeout(() => {
         if (gameStateRef.current.phase !== 'playing') return;
-        sounds.cardDeal();
         const flipped = flipDealerHoleCard(gameStateRef.current);
         syncGameState(flipped);
       }, remaining);
@@ -178,7 +174,6 @@ export function useDealerProgression({
       const remaining = Math.max(0, 800 - (Date.now() - gameState.turnStartedAt));
       const timer = setTimeout(() => {
         if (gameStateRef.current.phase !== 'playing') return;
-        sounds.cardDeal();
         const flipped = flipDealerHoleCard(gameStateRef.current);
         syncGameState(flipped);
       }, remaining);
@@ -193,7 +188,6 @@ export function useDealerProgression({
 
     if (shouldDealerHit(gameState)) {
       const timer = setTimeout(() => {
-        sounds.cardDeal();
         const newState = dealerHitOne(gameStateRef.current);
         syncGameState(newState);
       }, 800);

@@ -13,11 +13,19 @@ const allo = localFont({
   fallback: ["system-ui", "Segoe UI", "sans-serif"],
 });
 
+const marquee = localFont({
+  src: "../../node_modules/@fontsource/lilita-one/files/lilita-one-latin-400-normal.woff2",
+  variable: "--font-marquee",
+  weight: "400",
+  display: "swap",
+  preload: false,
+});
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0f172a",
+  themeColor: "#064a3e",
 };
 
 export const metadata: Metadata = {
@@ -31,7 +39,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={allo.variable}>
+    <html lang="es" className={`${allo.variable} ${marquee.variable}`}>
       <body>
         <LanguageProvider>
           {children}

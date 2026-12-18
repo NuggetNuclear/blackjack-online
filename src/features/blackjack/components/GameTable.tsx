@@ -9,15 +9,18 @@ import InsurancePrompt from '@/features/blackjack/components/InsurancePrompt';
 import BottomControls from '@/features/blackjack/components/BottomControls';
 import HistoryPanel from '@/features/blackjack/components/HistoryPanel';
 import GameHeader from '@/features/blackjack/components/GameHeader';
+import CatDealer from './CatDealer';
 import TableSurface from '@/features/blackjack/components/TableSurface';
 import { BetRecord } from '@/features/blackjack/lib/history';
 import type { AutoplayConfig } from '@/features/blackjack/types/autoplay';
 import { useLanguage } from '@/shared/i18n/useLanguage';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
 
+import type { PresentationProps } from '../lib/presentation';
+
 const BOTTOM_OFFSET_OPTIONS = [0, 16, 32] as const;
 
-interface GameTableProps {
+interface GameTableProps extends PresentationProps {
   gameState: GameState;
   myId: string;
   myPlayer: PlayerState | undefined;
@@ -32,8 +35,6 @@ interface GameTableProps {
   canAct: boolean;
   bottomOffsetIndex: number;
   setBottomOffsetIndex: (i: number) => void;
-  soundOn: boolean;
-  setSoundOn: (s: boolean) => void;
   roomCode: string;
   copied: boolean;
   connectionStatus: string;
@@ -73,7 +74,7 @@ function GameTable({
   currentBet, setCurrentBet,
   autoplay, onAutoplayChange, autoplayRoundActive,
   canAct, bottomOffsetIndex, setBottomOffsetIndex,
-  soundOn, setSoundOn,
+  preferences, toggle,
   roomCode, copied, connectionStatus, localToast, leaderName,
   showMoneyRain, showLoseVignette,
   history, insurancePromptDismissed,
@@ -99,10 +100,7 @@ function GameTable({
   }[gameState.phase];
 
   return (
-    <div className="casino-scene game-shell">
-      <MoneyRain active={showMoneyRain} />
-      <LoseVignette active={showLoseVignette} />
-
+    <div className="casino-scene game-shell" data-film={preferences.film}>
       <GameHeader
         roomCode={roomCode}
         copied={copied}
@@ -111,8 +109,8 @@ function GameTable({
         leaderName={leaderName}
         autoplay={autoplay}
         onAutoplayChange={onAutoplayChange}
-        soundOn={soundOn}
-        setSoundOn={setSoundOn}
+        preferences={preferences}
+        toggle={toggle}
         bottomOffsetIndex={bottomOffsetIndex}
         setBottomOffsetIndex={setBottomOffsetIndex}
         onCopyLink={onCopyLink}
@@ -121,13 +119,15 @@ function GameTable({
         historySlot={<HistoryPanel history={history} />}
       />
 
-      <main className={`game-stage${isMobile && hasMultiplePlayers ? ' game-stage--crowded' : ''}`}>
+      <main data-solo={!hasMultiplePlayers} data-phase={gameState.phase} className={`game-stage${isMobile && hasMultiplePlayers ? ' game-stage--crowded' : ''}`}>
+        <CatDealer game={gameState} player={myPlayer} bet={currentBet} />
         <TableSurface
-          furniture
-          print={[t.table.blackjackPays, t.table.dealerStands, t.table.insurancePays]}
-          printHidden={isMobile && hasMultiplePlayers}
+          showRules={gameState.phase === 'betting' && !(isMobile && hasMultiplePlayers)}
+          insurance={gameState.settings.insuranceEnabled}
         />
 
+        <MoneyRain active={showMoneyRain} />
+        <LoseVignette active={showLoseVignette} />
         <div className="game-stage__content">
           <div className="dealer-zone">
             <HandDisplay
@@ -136,7 +136,7 @@ function GameTable({
               isDealer
               showValue={gameState.phase === 'results' || gameState.phase === 'dealer-turn'}
             />
-            <span className="phase-pill">{phaseLabel}</span>
+            <span className="sr-only">{phaseLabel}</span>
           </div>
 
           <PlayerSeats gameState={gameState} myId={myId} currentBet={currentBet} />

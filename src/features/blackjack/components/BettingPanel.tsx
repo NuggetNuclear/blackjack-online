@@ -51,6 +51,7 @@ export default function BettingPanel({
 
   const undo = () => {
     if (isLocked) return;
+    sounds.undo();
     const last = placed.current.pop();
     onBetChange(last !== undefined && currentBet - last >= 0 ? currentBet - last : 0);
   };
@@ -81,7 +82,7 @@ export default function BettingPanel({
         </button>
         <button
           type="button"
-          onClick={() => { if (!isLocked) onBetChange(0); }}
+          onClick={() => { if (!isLocked) { sounds.clear(); onBetChange(0); } }}
           disabled={isLocked || currentBet <= 0}
           className="cbtn cbtn--ghost cbtn--sm"
         >
@@ -89,7 +90,7 @@ export default function BettingPanel({
         </button>
         <button
           type="button"
-          onClick={() => lockBriefly(() => { sounds.bet(); placed.current = []; onAllIn(); })}
+          onClick={() => lockBriefly(() => { sounds.allIn(); placed.current = []; onAllIn(); })}
           disabled={isLocked || balance <= 0}
           className="cbtn cbtn--danger cbtn--sm cbtn--fire"
         >
@@ -97,7 +98,7 @@ export default function BettingPanel({
         </button>
         <button
           type="button"
-          onClick={() => lockBriefly(() => { sounds.bet(); onConfirmBet(); })}
+          onClick={() => lockBriefly(onConfirmBet)}
           disabled={isLocked || currentBet <= 0}
           className="cbtn cbtn--primary cbtn--grow"
         >

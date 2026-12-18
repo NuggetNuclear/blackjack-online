@@ -12,12 +12,12 @@ const SEAT_WIDTH = 190;
 const SEAT_HEIGHT = 250;
 
 /** Shrinks the seat arc so every seat fits the felt, whatever the window size. */
-function useSeatScale(count: number) {
+function useSeatScale(count: number, mobile: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   useEffect(() => {
     const element = ref.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
+    if (mobile || !element || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       const byWidth = (width * 0.92) / (Math.max(count, 1) * SEAT_WIDTH);
@@ -26,7 +26,7 @@ function useSeatScale(count: number) {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [count]);
+  }, [count, mobile]);
   return { ref, scale };
 }
 
@@ -67,7 +67,7 @@ function SeatContent({
     : { tone: 'betting', text: t.seats.betting };
 
   return (
-    <div className={`seat-box${compact ? ' seat-box--compact' : ''}`}>
+    <div data-player={player.id} className={`seat-box${compact ? ' seat-box--compact' : ''}`}>
       <div className={`seat-hands${isSplit ? ' seat-hands--split' : ''}`}>
         {player.hands.map((hand, handIdx) => {
           const active = gameState.phase === 'playing' && handIdx === player.activeHandIndex && isHandActionable(hand);
@@ -99,7 +99,11 @@ function SeatContent({
         {status && <span className={`nameplate__dot nameplate__dot--${status.tone}`} aria-hidden="true" />}
         <span className="nameplate__name">{player.name}</span>
         <span className="nameplate__balance">{formatCurrency(player.balance)}</span>
-        {compact && totalBet > 0 && <span className="nameplate__bet">{formatCurrency(totalBet)}</span>}
+        {(compact || isMe) && totalBet > 0 && (
+          <span className="nameplate__bet">
+            <span className="sr-only">{t.betting.bet} </span>{formatCurrency(totalBet)}
+          </span>
+        )}
         {status && <span className="sr-only">{status.text}</span>}
       </div>
     </div>
@@ -108,7 +112,7 @@ function SeatContent({
 
 function PlayerSeats({ gameState, myId, currentBet }: PlayerSeatsProps) {
   const isMobile = useIsMobile();
-  const arc = useSeatScale(Object.keys(gameState.players).length);
+  const arc = useSeatScale(Object.keys(gameState.players).length, isMobile);
   const allPlayers = useMemo(() => Object.values(gameState.players), [gameState.players]);
   const myPlayer = gameState.players[myId];
   const otherPlayers = useMemo(() => allPlayers.filter((p) => p.id !== myId), [allPlayers, myId]);
@@ -134,7 +138,7 @@ function PlayerSeats({ gameState, myId, currentBet }: PlayerSeatsProps) {
 
   return (
     <div className="seats">
-      {!isMobile && <div className="seats__arc" ref={arc.ref} style={{ '--seat-scale': arc.scale }}>
+      {!isMobile && <div className="seats__arc" ref={arc.ref} style={{ '--seat-scale': seated.length === 1 ? 1 : arc.scale }}>
         {seated.map((player, idx) => {
           const pos = seatPositions[idx];
           const isMe = player.id === myId;

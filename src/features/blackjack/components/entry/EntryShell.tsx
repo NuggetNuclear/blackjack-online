@@ -1,31 +1,30 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import Card from '@/features/blackjack/components/Card';
-import CasinoBrand from '@/features/blackjack/components/CasinoBrand';
-import TableSurface from '@/features/blackjack/components/TableSurface';
 import LanguageToggle from '@/features/blackjack/components/LanguageToggle';
 import { useLanguage } from '@/shared/i18n/useLanguage';
+import packageInfo from '../../../../../package.json';
 
-export default function EntryShell({ children }: { children: ReactNode }) {
-  const { language, setLanguage } = useLanguage();
+export default function EntryShell({ children, balance }: { children: ReactNode; balance?: number }) {
+  const { language, setLanguage, t } = useLanguage();
   return (
-    <main className="entry-screen casino-scene">
-      <TableSurface />
+    <main className="entry-screen">
       <header className="entry-header">
-        <CasinoBrand heading />
+        {balance !== undefined && (
+          <p className="entry-balance">
+            <span className="entry-chip" aria-hidden="true" />
+            <span className="sr-only">{t.common.balance}</span>
+            <strong>{new Intl.NumberFormat(language).format(balance)}</strong> {t.entry.chips}
+          </p>
+        )}
         <LanguageToggle language={language} onToggle={() => setLanguage(language === 'es' ? 'en' : 'es')} className="entry-language" />
       </header>
       <div className="entry-stage">
-        <div className="entry-stack">
-          <div className="entry-art" aria-hidden="true">
-            <div className="entry-art-card entry-art-card--back"><Card card={{ rank: '2', suit: 'spades', faceUp: false }} animated={false} /></div>
-            <div className="entry-art-card entry-art-card--ace"><Card card={{ rank: 'A', suit: 'spades', faceUp: true }} animated={false} /></div>
-            <div className="entry-art-card entry-art-card--king"><Card card={{ rank: 'K', suit: 'hearts', faceUp: true }} animated={false} /></div>
-          </div>
-          <section className="entry-panel">{children}</section>
-        </div>
+        <h1 className="entry-art"><span className="sr-only">Blackjack Online</span></h1>
+        <section className="entry-panel">{children}</section>
       </div>
+      <div className="entry-suits" aria-hidden="true">♠ <span>♥</span> ♣ <span>♦</span></div>
+      <span className="entry-version">v{packageInfo.version}</span>
     </main>
   );
 }
