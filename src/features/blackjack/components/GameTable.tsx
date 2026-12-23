@@ -9,8 +9,10 @@ import InsurancePrompt from '@/features/blackjack/components/InsurancePrompt';
 import BottomControls from '@/features/blackjack/components/BottomControls';
 import HistoryPanel from '@/features/blackjack/components/HistoryPanel';
 import GameHeader from '@/features/blackjack/components/GameHeader';
+import FairnessPanel from '@/features/blackjack/components/FairnessPanel';
 import CatDealer from './CatDealer';
 import TableSurface from '@/features/blackjack/components/TableSurface';
+import type { AuditReport } from '@/features/blackjack/lib/shoeAudit';
 import { BetRecord } from '@/features/blackjack/lib/history';
 import type { AutoplayConfig } from '@/features/blackjack/types/autoplay';
 import { useLanguage } from '@/shared/i18n/useLanguage';
@@ -36,6 +38,8 @@ interface GameTableProps extends PresentationProps {
   bottomOffsetIndex: number;
   setBottomOffsetIndex: (i: number) => void;
   roomCode: string;
+  audit: AuditReport | null;
+  onRequestCut: () => void;
   copied: boolean;
   connectionStatus: string;
   localToast?: string;
@@ -75,7 +79,7 @@ function GameTable({
   autoplay, onAutoplayChange, autoplayRoundActive,
   canAct, bottomOffsetIndex, setBottomOffsetIndex,
   preferences, toggle,
-  roomCode, copied, connectionStatus, localToast, leaderName,
+  roomCode, audit, onRequestCut, copied, connectionStatus, localToast, leaderName,
   showMoneyRain, showLoseVignette,
   history, insurancePromptDismissed,
   bettingSecondsLeft, bettingTimeExpired, bettingProgress, nextRoundProgress, nextRoundSecondsLeft,
@@ -126,6 +130,7 @@ function GameTable({
           insurance={gameState.settings.insuranceEnabled}
         />
 
+        <FairnessPanel gameState={gameState} audit={audit} isHost={isHost} isSpectator={isSpectator} onRequestCut={onRequestCut} />
         <MoneyRain active={showMoneyRain} />
         <LoseVignette active={showLoseVignette} />
         <div className="game-stage__content">

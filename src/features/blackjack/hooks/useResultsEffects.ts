@@ -41,7 +41,11 @@ export function useResultsEffects({ gameState, myId, isSpectator, sessionKey }: 
       const round = Number(resultKey.split(':')[1]);
       for (const hand of player.hands) {
         if (!hand.result) continue;
-        void addRecord({ round, bet: hand.bet, result: hand.result, payout: hand.payout ?? 0,
+        // A surrender is settled when it happens, so the engine reports payout 0.
+        const payout = hand.surrendered ? Math.floor(hand.bet / 2) : hand.payout ?? 0;
+        // Only the first hand can carry insurance.
+        const insurance = hand.insuranceBet > 0 ? (player.insurancePayout ?? 0) - hand.insuranceBet : undefined;
+        void addRecord({ round, bet: hand.bet, result: hand.result, payout, insurance,
           balanceAfter: player.balance <= 0 ? 100 : player.balance, timestamp: Date.now() })
           .then((records) => { if (active) setHistory(records); });
       }

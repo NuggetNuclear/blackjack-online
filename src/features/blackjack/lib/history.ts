@@ -16,7 +16,10 @@ export interface BetRecord {
   round: number;
   bet: number;
   result: 'win' | 'lose' | 'push' | 'blackjack';
+  /** Chips returned for this hand, stake included (half the bet on surrender). */
   payout: number;
+  /** Net insurance outcome: +2x the premium when it pays, -premium when lost. */
+  insurance?: number;
   balanceAfter: number;
   timestamp: number;
 }
@@ -29,6 +32,7 @@ function isBetRecord(value: unknown): value is BetRecord {
     && typeof value.bet === 'number'
     && BET_RESULTS.has(value.result)
     && typeof value.payout === 'number'
+    && (value.insurance === undefined || typeof value.insurance === 'number')
     && typeof value.balanceAfter === 'number'
     && typeof value.timestamp === 'number';
 }
@@ -165,6 +169,11 @@ export async function clearHistory(): Promise<void> {
   });
 }
 
+/** What the hand actually did to the balance. */
+export function netOf(record: BetRecord): number {
+  return record.payout - record.bet + (record.insurance ?? 0);
+}
+
 export function formatRecord(r: BetRecord): string {
   const resultEmoji: Record<string, string> = {
     win: 'WIN ',
@@ -172,10 +181,7 @@ export function formatRecord(r: BetRecord): string {
     push: 'PUSH ',
     blackjack: 'BJ ',
   };
-  const delta = r.result === 'lose'
-    ? `-${formatCurrency(r.bet)}`
-    : r.result === 'push'
-      ? formatCurrency(0)
-      : `+${formatCurrency(r.payout - r.bet)}`;
+  const net = netOf(r);
+  const delta = `${net > 0 ? '+' : net < 0 ? '-' : ''}${formatCurrency(Math.abs(net))}`;
   return `[${resultEmoji[r.result]}] Bet ${formatCurrency(r.bet)} -> ${delta} (Bal: ${formatCurrency(r.balanceAfter)})`;
 }

@@ -10,6 +10,7 @@ import {
   sanitizePlayerName,
   sanitizeJoinBalance,
   sanitizeClientId,
+  isValidPeerId,
   sanitizeRoomSettings,
   isValidGameStateSync,
   MAX_PLAYER_NAME_LENGTH,
@@ -102,6 +103,7 @@ describe('sanitizeJoinBalance', () => {
     assert.equal(sanitizeJoinBalance(500.9), 500);
     assert.equal(sanitizeJoinBalance(0), 0);
     assert.equal(sanitizeJoinBalance(1e15), MAX_JOIN_BALANCE);
+    assert.equal(sanitizeJoinBalance(2_500_000), 2_500_000);
   });
 
   it('falls back to INITIAL_BALANCE on NaN, Infinity, negatives, and non-numbers', () => {
@@ -156,6 +158,7 @@ describe('sanitizeClientId, sanitizeRoomSettings, and isValidGameStateSync', () 
       tableOpen: true,
       hostId: 'blackjack-ABC123',
       hostName: 'Host',
+      deck: [],
       dealer: { cards: [] },
       players: {
         p1: {
@@ -163,6 +166,7 @@ describe('sanitizeClientId, sanitizeRoomSettings, and isValidGameStateSync', () 
           name: 'Alice',
           balance: 1000,
           activeHandIndex: 0,
+          ready: false,
           hands: [{ cards: [], bet: 0, stood: false, busted: false, blackjack: false, doubled: false, surrendered: false, insuranceBet: 0 }],
         },
       },
@@ -172,5 +176,23 @@ describe('sanitizeClientId, sanitizeRoomSettings, and isValidGameStateSync', () 
     assert.equal(isValidGameStateSync({ ...valid, phase: 'hacked' }), false);
     assert.equal(isValidGameStateSync({ ...valid, players: { p1: { balance: Infinity, hands: [] } } }), false);
     assert.equal(isValidGameStateSync(null), false);
+    const withPlayer = (patch: object) => ({ ...valid, players: { p1: { ...valid.players.p1, ...patch } } });
+    const withHand = (patch: object) => withPlayer({ hands: [{ ...valid.players.p1.hands[0], ...patch }] });
+    // PeerJS delivers undefined as null.
+    assert.equal(isValidGameStateSync({ ...withPlayer({ insurancePayout: null, activeHandIndex: 1 }), tableMessage: null }), true);
+    assert.equal(isValidGameStateSync(withHand({ result: null, payout: null, insuranceDecided: null })), true);
+    for (const balance of [-1, 0.5, NaN, 1e300, '5', null]) assert.equal(isValidGameStateSync(withPlayer({ balance })), false);
+    for (const activeHandIndex of [undefined, -1, 2, 0.5]) assert.equal(isValidGameStateSync(withPlayer({ activeHandIndex })), false);
+    for (const patch of [{ id: 'other' }, { name: {} }, { hands: [] }, { ready: 1 }]) assert.equal(isValidGameStateSync(withPlayer(patch)), false);
+    for (const patch of [{ bet: -5 }, { insuranceBet: NaN }, { cards: [null] }, { cards: [{ rank: '1', suit: 'clubs', faceUp: true }] },
+      { stood: 'yes' }, { result: 'jackpot' }, { payout: 1.5 }]) assert.equal(isValidGameStateSync(withHand(patch)), false);
+    for (const patch of [{ dealer: { cards: [{}] } }, { tableMessage: { text: {}, id: 1 } }, { settings: {} }, { deck: null }]) {
+      assert.equal(isValidGameStateSync({ ...valid, ...patch }), false);
+    }
+  });
+
+  it('rejects peer IDs that collide with inherited object properties', () => {
+    assert.equal(isValidPeerId('3f2b8c1e-0c4a-4d0e-9a3b-1b7f3c0a9d11'), true);
+    for (const id of ['constructor', 'toString', '__proto__', '', 'x'.repeat(65), null]) assert.equal(isValidPeerId(id), false);
   });
 });

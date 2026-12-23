@@ -3,7 +3,7 @@
 // ========================
 
 import { Peer, type DataConnection } from 'peerjs';
-import { ROOM_CODE_PATTERN, MAX_ROOM_CONNECTIONS } from '@/features/blackjack/lib/validation';
+import { ROOM_CODE_PATTERN, MAX_ROOM_CONNECTIONS, isValidPeerId } from '@/features/blackjack/lib/validation';
 import { hostClockOffset } from '@/features/blackjack/lib/clock';
 import { isRecord } from '@/shared/lib/guards';
 
@@ -48,6 +48,9 @@ const MESSAGE_TYPES = [
   'player-action',
   'game-state-sync',
   'new-round',
+  'seed-commit',
+  'seed-reveal',
+  'shoe-cut',
   'player-leave',
   'player-spectate',
   'room-settings-sync',
@@ -216,20 +219,27 @@ export class P2PConnection {
     this.startHeartbeat();
 
     conn.on('data', (data) => {
+      // Buffered data from a replaced or timed-out connection must not act for
+      // the seat: nothing would ever report that connection as gone again.
+      if (this.connections.get(conn.peer) !== conn) return;
       const now = Date.now();
       this.lastSeenMap.set(conn.peer, now);
       if (!isRecord(data)) return;
       const { type, payload, timestamp } = data;
       if (!isMessageType(type)) return;
 
-      // Per-peer sliding window rate limit to prevent message-flood DoS
-      const bucket = this.rateLimitMap.get(conn.peer);
-      if (!bucket || now - bucket.windowStart >= RATE_LIMIT_WINDOW_MS) {
-        this.rateLimitMap.set(conn.peer, { count: 1, windowStart: now });
-      } else {
-        bucket.count += 1;
-        if (bucket.count > MAX_MESSAGES_PER_WINDOW) {
-          return;
+      // Per-peer window rate limit to prevent message-flood DoS. Host messages are
+      // exempt: a dropped state sync is never re-sent, so other peers' traffic
+      // could leave this client on a stale round.
+      if (this.#isHost) {
+        const bucket = this.rateLimitMap.get(conn.peer);
+        if (!bucket || now - bucket.windowStart >= RATE_LIMIT_WINDOW_MS) {
+          this.rateLimitMap.set(conn.peer, { count: 1, windowStart: now });
+        } else {
+          bucket.count += 1;
+          if (bucket.count > MAX_MESSAGES_PER_WINDOW) {
+            return;
+          }
         }
       }
 
@@ -288,6 +298,17 @@ export class P2PConnection {
     this.ping(conn);
   }
 
+  private acceptConnection(conn: DataConnection): void {
+    const existing = this.connections.get(conn.peer);
+    if (!isValidPeerId(conn.peer) || (!existing && this.connections.size >= MAX_ROOM_CONNECTIONS)) {
+      conn.close();
+      return;
+    }
+    this.connections.set(conn.peer, conn);
+    existing?.close();
+    this.setupConnection(conn);
+  }
+
   async createRoom(maxRetries: number = 3): Promise<string> {
     this.#isHost = true;
     this.#clockOffsetMs = 0;
@@ -319,14 +340,7 @@ export class P2PConnection {
           peer.on('connection', (conn) => {
             conn.on('open', () => {
               if (this.peer !== peer) { conn.close(); return; }
-              const existing = this.connections.get(conn.peer);
-              if (!existing && this.connections.size >= MAX_ROOM_CONNECTIONS) {
-                conn.close();
-                return;
-              }
-              this.connections.set(conn.peer, conn);
-              existing?.close();
-              this.setupConnection(conn);
+              this.acceptConnection(conn);
             });
           });
           peer.on('error', (error) => finish(error));

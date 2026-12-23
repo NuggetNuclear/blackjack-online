@@ -2,6 +2,8 @@
 // Blackjack Game Engine
 // ========================
 
+import { drawKey, hashText, isDrawPending, keyedRandomInt, randomHex, type RevealedShoe, type ShoeDraw } from './fairness.ts';
+
 export type Suit = 'hearts' | 'diamonds' | 'clubs' | 'spades';
 export type Rank = 'A' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K';
 
@@ -9,6 +11,9 @@ export interface Card {
   suit: Suit;
   rank: Rank;
   faceUp: boolean;
+  /** Position in the shoe, 0 for the first card drawn. Public, so players can
+   *  check that no card was skipped or swapped. */
+  n?: number;
 }
 
 export interface Hand {
@@ -61,6 +66,21 @@ export interface GameState {
    *  10-second action timer. */
   turnStartedAt: number;
   deck: Card[];
+  shoeNumber?: number;
+  approximateDecks?: number;
+  openingPending?: boolean;
+  /** Joint draw behind the current shoe; absent when no guest took part. */
+  draw?: ShoeDraw;
+  /** Host only: preimage of draw.commit. Never broadcast before the shoe ends. */
+  shoeSecret?: string;
+  /** Proof for the previous shoe. */
+  revealedShoe?: RevealedShoe;
+  /** Seat id -> hash of the seed that player will add to the next draw. */
+  seedCommits?: Record<string, string>;
+  /** A player asked to end the shoe so it can be verified. */
+  cutRequested?: boolean;
+  /** Cards of seats that left during this round. */
+  discards?: Card[];
   dealer: Hand;
   players: Record<string, PlayerState>;
   roundNumber: number;
@@ -74,7 +94,9 @@ export interface GameState {
 const SUITS: Suit[] = ['hearts', 'diamonds', 'clubs', 'spades'];
 const RANKS: Rank[] = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
-export function createDeck(numDecks: number = 6): Card[] {
+export const SHOE_SIZE = 312;
+
+function orderedDeck(numDecks: number): Card[] {
   const deck: Card[] = [];
   for (let d = 0; d < numDecks; d++) {
     for (const suit of SUITS) {
@@ -83,7 +105,16 @@ export function createDeck(numDecks: number = 6): Card[] {
       }
     }
   }
-  return shuffleDeck(deck);
+  return deck;
+}
+
+export function createDeck(numDecks: number = 6): Card[] {
+  return shuffleDeck(orderedDeck(numDecks));
+}
+
+/** The only shoe that a finished draw and its host secret can produce. */
+export function deriveShoe(draw: ShoeDraw, secret: string): Card[] {
+  return shuffleDeck(orderedDeck(6), keyedRandomInt(drawKey(draw, secret)));
 }
 
 /** Uniform random integer in [0, maxExclusive) from the platform CSPRNG,
@@ -98,11 +129,11 @@ function randomInt(maxExclusive: number): number {
   return buf[0] % maxExclusive;
 }
 
-export function shuffleDeck(deck: Card[]): Card[] {
+export function shuffleDeck(deck: Card[], random = randomInt): Card[] {
   const shuffled = [...deck];
   // Fisher-Yates shuffle
   for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1);
+    const j = random(i + 1);
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
   return shuffled;
@@ -183,19 +214,99 @@ export function createEmptyHand(): Hand {
   };
 }
 
-/** When the shoe drops below this many cards at the start of a round, it is
- *  replaced with a fresh shuffled shoe BEFORE dealing. Keeping the swap at the
- *  round boundary means the emergency mid-round refill in dealCard (which can
- *  briefly duplicate cards already on the table) is practically unreachable. */
 export const RESHUFFLE_THRESHOLD = 80;
 
-export function dealCard(deck: Card[], faceUp: boolean = true): { card: Card; deck: Card[] } {
-  if (deck.length < 20) {
-    deck = createDeck(6);
+// Before each hand's final draw its hard total is at most 20 (dealer 16).
+// Bound the number of such cards using the cheapest ranks in six decks.
+// This reserve depends only on seat count and rules, never on unseen ranks.
+export function cutDepth(seats: number, splitEnabled: boolean): number {
+  const hands = seats * (splitEnabled ? 4 : 1);
+  let budget = hands * 20 + 16;
+  let reserve = hands + 1;
+  for (let value = 1; value <= 10 && budget >= value; value++) {
+    const count = Math.min(24, Math.floor(budget / value));
+    reserve += count;
+    budget -= count * value;
   }
-  const newDeck = [...deck];
-  const card = { ...newDeck.pop()!, faceUp };
-  return { card, deck: newDeck };
+  return Math.max(RESHUFFLE_THRESHOLD, reserve);
+}
+
+function prepareShoe(state: GameState, seats: number): Partial<GameState> {
+  const shoeNumber = state.shoeNumber ?? 1;
+  const requested = state.cutRequested && state.deck.length < SHOE_SIZE;
+  if (!requested && state.deck.length >= cutDepth(seats, state.settings.splitEnabled)) {
+    return { shoeNumber, cutRequested: undefined };
+  }
+  return {
+    deck: createDeck(),
+    shoeNumber: shoeNumber + 1,
+    draw: undefined,
+    shoeSecret: undefined,
+    cutRequested: undefined,
+    // The old shoe is dead, so its secret can be published.
+    revealedShoe: state.draw && state.shoeSecret ? { drawId: state.draw.id, secret: state.shoeSecret } : undefined,
+  };
+}
+
+// ===== Joint shoe draw =====
+// 1. Players register sha256(seed) while seated.
+// 2. When an untouched shoe is about to be dealt, the host publishes
+//    sha256(secret) and freezes the list of registered hashes.
+// 3. Players reveal their seeds, and the shoe is derived from all of them.
+// The host cannot steer the result: it is committed before seeing any seed.
+
+/** Start a draw with every seated player that registered a seed. Without any,
+ *  there is nobody to prove anything to and the local shuffle stays. */
+function beginDraw(state: GameState): GameState {
+  const contributors = Object.fromEntries(
+    Object.entries(state.seedCommits ?? {}).filter(([id]) => state.players[id])
+  );
+  if (!Object.keys(contributors).length) return { ...state, draw: undefined, shoeSecret: undefined };
+  const secret = randomHex(32);
+  return {
+    ...state,
+    draw: { id: randomHex(8), commit: hashText(secret), contributors, seeds: {} },
+    shoeSecret: secret,
+    seedCommits: {},
+  };
+}
+
+/** Repeat a draw without the players that never revealed. Seeds already
+ *  revealed are never reused, because the host has seen them. */
+export function restartDraw(state: GameState): GameState {
+  return isDrawPending(state.draw) ? beginDraw(state) : state;
+}
+
+export function registerSeed(state: GameState, playerId: string, commit: string): GameState {
+  if (!state.players[playerId] || state.seedCommits?.[playerId] === commit) return state;
+  // Whoever still owes a seed cannot enter the next draw, or it could stall every deal.
+  const { draw } = state;
+  if (draw?.contributors[playerId] && !draw.seeds[playerId]) return state;
+  return { ...state, seedCommits: { ...state.seedCommits, [playerId]: commit } };
+}
+
+export function revealSeed(state: GameState, playerId: string, drawId: string, seed: string): GameState {
+  const { draw, shoeSecret } = state;
+  if (!draw || !isDrawPending(draw) || !shoeSecret || draw.id !== drawId || draw.seeds[playerId]
+    || draw.contributors[playerId] !== hashText(seed)) return state;
+  const next = { ...draw, seeds: { ...draw.seeds, [playerId]: seed } };
+  return isDrawPending(next)
+    ? { ...state, draw: next }
+    : { ...state, draw: next, deck: deriveShoe(next, shoeSecret) };
+}
+
+export function requestCut(state: GameState): GameState {
+  return state.cutRequested || state.deck.length >= SHOE_SIZE ? state : { ...state, cutRequested: true };
+}
+
+export function approximateDecks(state: GameState): number {
+  return state.approximateDecks ?? Math.round(state.deck.length / 26) / 2;
+}
+
+export function dealCard(deck: Card[], faceUp = true): { card: Card; deck: Card[] } {
+  const top = deck.at(-1);
+  if (!top) throw new RangeError('Empty shoe');
+  return { card: { ...top, faceUp, n: SHOE_SIZE - deck.length }, deck: deck.slice(0, -1) };
 }
 
 /** Placeholder substituted for any face-down card when replicating state to
@@ -206,7 +317,7 @@ const HIDDEN_CARD: Card = { suit: 'spades', rank: '2', faceUp: false };
 
 function maskFaceDownCards(hand: Hand): Hand {
   if (!hand.cards.some((c) => !c.faceUp)) return hand;
-  return { ...hand, cards: hand.cards.map((c) => (c.faceUp ? c : { ...HIDDEN_CARD })) };
+  return { ...hand, cards: hand.cards.map((c) => (c.faceUp ? c : { ...HIDDEN_CARD, n: c.n })) };
 }
 
 /** State that is safe to replicate to non-host clients: the deck is stripped
@@ -221,7 +332,7 @@ export function sanitizeStateForBroadcast(state: GameState): GameState {
       players[id] = { ...player, hands: maskedHands };
     }
   }
-  return { ...state, deck: [], dealer: maskFaceDownCards(state.dealer), players };
+  return { ...state, approximateDecks: approximateDecks(state), deck: [], shoeSecret: undefined, dealer: maskFaceDownCards(state.dealer), players };
 }
 
 /** True while the dealer holds an unrevealed natural blackjack: the hole card
@@ -237,7 +348,8 @@ export function createInitialGameState(settings: RoomSettings = DEFAULT_ROOM_SET
     phase: 'betting',
     phaseStartedAt: Date.now(),
     turnStartedAt: Date.now(),
-    deck: createDeck(6),
+    deck: createDeck(),
+    shoeNumber: 1,
     dealer: createEmptyHand(),
     players: {},
     roundNumber: 0,
@@ -262,8 +374,7 @@ export function nextPlayableHandIndex(hands: Hand[], fromIndex: number): number 
 }
 
 export function dealInitialCards(state: GameState): GameState {
-  // Swap in a fresh shoe at the round boundary, before any card is committed.
-  let deck = state.deck.length < RESHUFFLE_THRESHOLD ? createDeck(6) : [...state.deck];
+  if (state.phase !== 'betting' || isDrawPending(state.draw)) return state;
   const newPlayers = { ...state.players };
   const activePlayerIds = Object.keys(state.players).filter((id) => {
     const player = state.players[id];
@@ -271,14 +382,27 @@ export function dealInitialCards(state: GameState): GameState {
     return !!player && player.ready && !!hand && hand.bet > 0;
   });
 
-  // Deal 2 cards to each player
-  for (const id of activePlayerIds) {
-    const cards: Card[] = [];
-    for (let i = 0; i < 2; i++) {
-      const result = dealCard(deck);
-      cards.push(result.card);
-      deck = result.deck;
-    }
+  if (!activePlayerIds.length) return state;
+  const ready = { ...state, ...prepareShoe(state, activePlayerIds.length) };
+  // Dealing resumes from this same function once every seed is in.
+  if (ready.deck.length === SHOE_SIZE && !ready.draw) {
+    const drawing = beginDraw(ready);
+    if (drawing.draw) return drawing;
+  }
+  let deck = ready.deck;
+  const draw = (faceUp = true) => {
+    const next = dealCard(deck, faceUp);
+    deck = next.deck;
+    return next.card;
+  };
+  const dealerCards: Card[] = [];
+  const seats = activePlayerIds.map(() => [] as Card[]);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const cards of seats) cards.push(draw());
+    dealerCards.push(draw(pass === 0));
+  }
+  for (const [index, id] of activePlayerIds.entries()) {
+    const cards = seats[index];
     const hand = newPlayers[id].hands[0]; // players always start round with 1 hand
     newPlayers[id] = {
       ...newPlayers[id],
@@ -301,17 +425,10 @@ export function dealInitialCards(state: GameState): GameState {
     };
   }
 
-  // Deal 2 cards to dealer (second card face down)
-  const dealerCards: Card[] = [];
-  let result = dealCard(deck, true);
-  dealerCards.push(result.card);
-  deck = result.deck;
-  result = dealCard(deck, false);
-  dealerCards.push(result.card);
-  deck = result.deck;
-
   return {
-    ...state,
+    ...ready,
+    openingPending: true,
+    discards: undefined,
     tableMessage: undefined,
     deck,
     phase: 'playing',
@@ -329,8 +446,61 @@ export function dealInitialCards(state: GameState): GameState {
   };
 }
 
+export function activePlayerId(state: GameState): string | undefined {
+  if (state.phase !== 'playing' || state.openingPending) return;
+  return Object.values(state.players).find((player) => {
+    const hand = player.hands[player.activeHandIndex];
+    return hand && hand.cards.length >= 2 && nextPlayableHandIndex(player.hands, player.activeHandIndex) === player.activeHandIndex;
+  })?.id;
+}
+
+/** Identifies the exact decision a player is looking at. Peers send it with each
+ *  action so a late or repeated message cannot act on the next hand or card. */
+export function turnKey(state: GameState, playerId: string): string | undefined {
+  const player = state.players[playerId];
+  if (!player) return;
+  const cards = player.hands[player.activeHandIndex]?.cards.length ?? 0;
+  return [state.roundNumber, player.hands.length, player.activeHandIndex, cards].join(':');
+}
+
+export function removeSeat(state: GameState, playerId: string): GameState {
+  if (!state.players[playerId]) return state;
+  const players = { ...state.players };
+  const cards = players[playerId].hands.flatMap((hand) => hand.cards);
+  delete players[playerId];
+  const seedCommits = { ...state.seedCommits };
+  delete seedCommits[playerId];
+  const turnStartedAt = activePlayerId(state) === playerId ? Date.now() : state.turnStartedAt;
+  const next = {
+    ...state, players, turnStartedAt, seedCommits,
+    discards: cards.length ? [...(state.discards ?? []), ...cards] : state.discards,
+  };
+  const { draw } = state;
+  return draw && isDrawPending(draw) && draw.contributors[playerId] && !draw.seeds[playerId] ? restartDraw(next) : next;
+}
+
+// Only deal the next split hand when the preceding one has finished.
+function advanceHand(state: GameState, player: PlayerState, deck: Card[]): GameState {
+  const hands = [...player.hands];
+  let index = nextPlayableHandIndex(hands, player.activeHandIndex);
+  while (index < hands.length && hands[index].cards.length === 1) {
+    const hand = hands[index];
+    const draw = dealCard(deck);
+    deck = draw.deck;
+    const cards = [...hand.cards, draw.card];
+    const stood = cards[0].rank === 'A' || handValue(cards) === 21;
+    hands[index] = { ...hand, cards, stood };
+    if (!stood) break;
+    index = nextPlayableHandIndex(hands, index + 1);
+  }
+  return {
+    ...state, deck, turnStartedAt: Date.now(),
+    players: { ...state.players, [player.id]: { ...player, hands, activeHandIndex: index } },
+  };
+}
+
 export function playerHit(state: GameState, playerId: string): GameState {
-  if (state.phase !== 'playing') return state;
+  if (activePlayerId(state) !== playerId) return state;
   const player = state.players[playerId];
   if (!player) return state;
   if (player.activeHandIndex >= player.hands.length) return state;
@@ -345,25 +515,11 @@ export function playerHit(state: GameState, playerId: string): GameState {
   const newHands = [...player.hands];
   newHands[player.activeHandIndex] = { ...hand, cards: newCards, busted, stood };
 
-  return {
-    ...state,
-    deck,
-    turnStartedAt: Date.now(),
-    players: {
-      ...state.players,
-      [playerId]: {
-        ...player,
-        hands: newHands,
-        activeHandIndex: stood
-          ? nextPlayableHandIndex(newHands, player.activeHandIndex + 1)
-          : player.activeHandIndex,
-      },
-    },
-  };
+  return advanceHand(state, { ...player, hands: newHands }, deck);
 }
 
 export function playerStand(state: GameState, playerId: string): GameState {
-  if (state.phase !== 'playing') return state;
+  if (activePlayerId(state) !== playerId) return state;
   const player = state.players[playerId];
   if (!player) return state;
   if (player.activeHandIndex >= player.hands.length) return state;
@@ -373,22 +529,11 @@ export function playerStand(state: GameState, playerId: string): GameState {
   const newHands = [...player.hands];
   newHands[player.activeHandIndex] = { ...hand, stood: true };
 
-  return {
-    ...state,
-    turnStartedAt: Date.now(),
-    players: {
-      ...state.players,
-      [playerId]: {
-        ...player,
-        hands: newHands,
-        activeHandIndex: nextPlayableHandIndex(newHands, player.activeHandIndex + 1),
-      },
-    },
-  };
+  return advanceHand(state, { ...player, hands: newHands }, state.deck);
 }
 
 export function playerDoubleDown(state: GameState, playerId: string): GameState {
-  if (state.phase !== 'playing') return state;
+  if (activePlayerId(state) !== playerId) return state;
   const player = state.players[playerId];
   if (!player) return state;
   const hand = player.hands[player.activeHandIndex];
@@ -409,20 +554,7 @@ export function playerDoubleDown(state: GameState, playerId: string): GameState 
     busted,
   };
 
-  return {
-    ...state,
-    deck,
-    turnStartedAt: Date.now(),
-    players: {
-      ...state.players,
-      [playerId]: {
-        ...player,
-        balance: player.balance - hand.bet,
-        hands: newHands,
-        activeHandIndex: nextPlayableHandIndex(newHands, player.activeHandIndex + 1),
-      },
-    },
-  };
+  return advanceHand(state, { ...player, hands: newHands, balance: player.balance - hand.bet }, deck);
 }
 
 // ===== Splitting =====
@@ -443,7 +575,7 @@ export function canSplit(hand: Hand, balance: number, settings: RoomSettings, ha
 }
 
 export function playerSplit(state: GameState, playerId: string): GameState {
-  if (state.phase !== 'playing') return state;
+  if (activePlayerId(state) !== playerId) return state;
   const player = state.players[playerId];
   if (!player) return state;
   const handIndex = player.activeHandIndex;
@@ -451,63 +583,19 @@ export function playerSplit(state: GameState, playerId: string): GameState {
   
   if (!hand || !canSplit(hand, player.balance, state.settings, player.hands.length)) return state;
 
-  let deck = [...state.deck];
-  const card1 = hand.cards[0];
-  const card2 = hand.cards[1];
-
-  // Draw two new cards for the two hands
-  const result1 = dealCard(deck);
-  const newCard1 = result1.card;
-  deck = result1.deck;
-
-  const result2 = dealCard(deck);
-  const newCard2 = result2.card;
-  deck = result2.deck;
-  const hand1HasTwentyOne = handValue([card1, newCard1]) === 21;
-  const hand2HasTwentyOne = handValue([card2, newCard2]) === 21;
-
-  const hand1: Hand = {
-    ...hand,
-    cards: [card1, newCard1],
-    blackjack: false,
-    stood: hand1HasTwentyOne, // Split hands auto-stand on 21, but are not natural blackjacks
-  };
-
-  const hand2: Hand = {
-    ...hand,
-    cards: [card2, newCard2],
-    blackjack: false,
-    stood: hand2HasTwentyOne,
-    insuranceBet: 0,
-  };
-
   const newHands = [...player.hands];
-  newHands.splice(handIndex, 1, hand1, hand2);
-
-  // Advance to the first hand that is still playable — both split hands may
-  // have auto-stood on 21, and earlier splits can leave playable hands further
-  // down the array.
-  const nextActiveIndex = nextPlayableHandIndex(newHands, handIndex);
-
-  return {
-    ...state,
-    deck,
-    turnStartedAt: Date.now(),
-    players: {
-      ...state.players,
-      [playerId]: {
-        ...player,
-        balance: player.balance - hand.bet,
-        hands: newHands,
-        activeHandIndex: nextActiveIndex,
-      },
-    },
-  };
+  const [first, second] = hand.cards;
+  newHands.splice(handIndex, 1,
+    { ...hand, cards: [first], blackjack: false },
+    { ...hand, cards: [second], blackjack: false, insuranceBet: 0 },
+  );
+  return advanceHand(state, { ...player, hands: newHands, balance: player.balance - hand.bet }, state.deck);
 }
 
 export function allPlayersFinished(state: GameState): boolean {
+  // A seat that was dealt nothing never gets a turn, so it cannot hold up the round.
   return Object.values(state.players).every(
-    (p) => p.hands.every((h) => h.stood || h.busted || h.blackjack || h.surrendered)
+    (p) => p.hands.every((h) => !h.cards.length || h.stood || h.busted || h.blackjack || h.surrendered)
   );
 }
 
@@ -527,7 +615,7 @@ export function canSurrender(hand: Hand, surrenderEnabled: boolean, handsCount: 
 }
 
 export function playerSurrender(state: GameState, playerId: string): GameState {
-  if (state.phase !== 'playing') return state;
+  if (activePlayerId(state) !== playerId) return state;
   const player = state.players[playerId];
   if (!player) return state;
   const hand = player.hands[player.activeHandIndex];
@@ -566,7 +654,7 @@ export function dealerShowsAce(state: GameState): boolean {
 
 export function playerInsure(state: GameState, playerId: string): GameState {
   if (state.phase !== 'playing') return state;
-  if (!state.settings.insuranceEnabled) return state;
+  if (!state.openingPending || !state.settings.insuranceEnabled) return state;
   if (!dealerShowsAce(state)) return state;
 
   const player = state.players[playerId];
@@ -576,7 +664,7 @@ export function playerInsure(state: GameState, playerId: string): GameState {
   if (player.hands.length !== 1) return state;
   const hand = player.hands[0];
   if (!hand || hand.bet <= 0 || hand.cards.length !== 2) return state;
-  if (hand.stood || hand.busted || hand.surrendered || hand.blackjack) return state;
+  if ((hand.stood && !hand.blackjack) || hand.busted || hand.surrendered) return state;
   if (hand.insuranceBet > 0 || hand.insuranceDecided) return state;
   const insuranceCost = Math.floor(hand.bet / 2);
   if (insuranceCost <= 0) return state;
@@ -602,7 +690,7 @@ export function playerInsure(state: GameState, playerId: string): GameState {
 export function playerDeclineInsurance(state: GameState, playerId?: string): GameState {
   if (!playerId) return state;
   if (state.phase !== 'playing') return state;
-  if (!state.settings.insuranceEnabled || !dealerShowsAce(state)) return state;
+  if (!state.openingPending || !state.settings.insuranceEnabled || !dealerShowsAce(state)) return state;
   const player = state.players[playerId];
   if (!player || player.hands.length !== 1) return state;
   const hand = player.hands[0];
@@ -626,109 +714,46 @@ export function playerDeclineInsurance(state: GameState, playerId?: string): Gam
 
 /** True when any player is still eligible to make an insurance decision. */
 export function hasPendingInsuranceDecision(state: GameState): boolean {
-  if (state.phase !== 'playing' || !state.settings.insuranceEnabled || !dealerShowsAce(state)) {
+  if (state.phase !== 'playing' || !state.openingPending || !state.settings.insuranceEnabled || !dealerShowsAce(state)) {
     return false;
   }
   return Object.values(state.players).some((player) => {
     if (player.hands.length !== 1) return false;
     const hand = player.hands[0];
     if (!hand || hand.bet <= 0 || hand.cards.length !== 2) return false;
-    if (hand.stood || hand.busted || hand.surrendered || hand.blackjack) return false;
+    if ((hand.stood && !hand.blackjack) || hand.busted || hand.surrendered) return false;
     if (hand.insuranceBet > 0 || hand.insuranceDecided) return false;
     const cost = Math.floor(hand.bet / 2);
     return cost > 0 && player.balance >= cost;
   });
 }
 
-/** Auto-stand all remaining actionable hands when the action timer expires.
- *  Prevents N*10s sequential AFK stalls in multiplayer or multi-hand splits. */
+export function finishOpening(state: GameState): GameState {
+  if (!state.openingPending || state.phase !== 'playing') return state;
+  const next = { ...state, openingPending: false, turnStartedAt: Date.now() };
+  return isDealerBlackjackPending(next) ? flipDealerHoleCard(next) : next;
+}
+
 export function autoStandTimedOutPlayers(state: GameState): GameState {
-  if (state.phase !== 'playing') return state;
-  let changed = false;
-  const newPlayers: Record<string, PlayerState> = { ...state.players };
-
-  for (const [pid, player] of Object.entries(state.players)) {
-    let playerChanged = false;
-    const updatedHands = player.hands.map((hand) => {
-      if (hand.cards.length >= 2 && !hand.stood && !hand.busted && !hand.blackjack && !hand.surrendered) {
-        playerChanged = true;
-        return { ...hand, stood: true };
-      }
-      return hand;
-    });
-    if (playerChanged) {
-      changed = true;
-      newPlayers[pid] = {
-        ...player,
-        hands: updatedHands,
-        activeHandIndex: updatedHands.length,
-      };
-    }
-  }
-
-  if (!changed) return state;
-  return {
-    ...state,
-    turnStartedAt: Date.now(),
-    players: newPlayers,
-  };
+  const id = activePlayerId(state);
+  return id ? playerStand(state, id) : state;
 }
 
 /** @deprecated Use the step-by-step animated path (flipDealerHoleCard → dealerHitOne → finalizeDealerHand) instead. */
 export function playDealerHand(state: GameState): GameState {
-  let deck = [...state.deck];
-  const dealerCards = state.dealer.cards.map((c) => ({ ...c, faceUp: true }));
-
-  // Check if all active players are resolved (busted or surrendered)
-  const activeHands = Object.values(state.players).flatMap((p) =>
-    p.hands.filter((h) => h.bet > 0 && h.cards.length > 0)
-  );
-  const allResolvedWithoutDealer =
-    activeHands.every((h) => h.busted || h.surrendered);
-
-  if (allResolvedWithoutDealer) {
-    return {
-      ...state,
-      deck,
-      phase: 'results',
-      phaseStartedAt: Date.now(),
-      dealer: {
-        ...state.dealer,
-        cards: dealerCards,
-        stood: true,
-      },
-    };
-  }
-
-  // Dealer hits on 16 and below, stands on hard 17+
-  // Dealer stands on soft 17 (per user rules)
-  while (handValue(dealerCards) < 17) {
-    const result = dealCard(deck);
-    dealerCards.push(result.card);
-    deck = result.deck;
-  }
-
-  const busted = isBusted(dealerCards);
-
-  return {
-    ...state,
-    deck,
-    phase: 'results',
-    phaseStartedAt: Date.now(),
-    dealer: {
-      ...state.dealer,
-      cards: dealerCards,
-      busted,
-      stood: true,
-      blackjack: isBlackjack(dealerCards),
-    },
-  };
+  let next = flipDealerHoleCard(state);
+  if (next.phase !== 'dealer-turn') return state;
+  while (shouldDealerHit(next)) next = dealerHitOne(next);
+  return finalizeDealerHand(next);
 }
 
 // ===== Step-by-step dealer functions for animated play =====
 
-/** Flip the dealer's hole card face-up and transition to dealer-turn phase */
+/** Flip the dealer's hole card face-up and transition to dealer-turn phase.
+ *  Only once every hand is finished, or early when the peek finds blackjack. */
 export function flipDealerHoleCard(state: GameState): GameState {
+  if (state.phase !== 'playing' || state.openingPending) return state;
+  if (!allPlayersFinished(state) && !isDealerBlackjackPending(state)) return state;
   const dealerCards = state.dealer.cards.map((c) => ({ ...c, faceUp: true }));
   return {
     ...state,
@@ -754,6 +779,7 @@ export function shouldDealerHit(state: GameState): boolean {
 
 /** Draw exactly one card for the dealer. Returns updated state. */
 export function dealerHitOne(state: GameState): GameState {
+  if (state.phase !== 'dealer-turn' || !shouldDealerHit(state)) return state;
   const { card, deck } = dealCard(state.deck);
   const newCards = [...state.dealer.cards, card];
   const busted = isBusted(newCards);
@@ -772,6 +798,7 @@ export function dealerHitOne(state: GameState): GameState {
 
 /** Finalize the dealer's hand and move to results phase */
 export function finalizeDealerHand(state: GameState): GameState {
+  if (state.phase !== 'dealer-turn' || shouldDealerHit(state)) return state;
   return {
     ...state,
     phase: 'results',
@@ -786,6 +813,9 @@ export function finalizeDealerHand(state: GameState): GameState {
 }
 
 export function resolveResults(state: GameState): GameState {
+  if (state.phase !== 'results') return state;
+  // Settlement is atomic across all seats. Replaying a completed round is a no-op.
+  if (Object.values(state.players).some(p => p.hands.some(h => h.result !== undefined))) return state;
   const dealerValue = handValue(state.dealer.cards);
   const dealerBJ = state.dealer.blackjack;
   const newPlayers = { ...state.players };
@@ -863,6 +893,7 @@ export function resolveResults(state: GameState): GameState {
 }
 
 export function startNewRound(state: GameState): GameState {
+  if (state.phase !== 'results') return state;
   const newPlayers: Record<string, PlayerState> = {};
 
   for (const [id, player] of Object.entries(state.players)) {
@@ -881,9 +912,15 @@ export function startNewRound(state: GameState): GameState {
     };
   }
 
+  // Peers hold a sanitized copy without a deck. Only the host may change shoes.
+  const isReplica = state.deck.length === 0 && state.approximateDecks !== undefined;
+
   return {
     ...state,
     tableMessage: undefined,
+    ...(isReplica ? {} : prepareShoe(state, Object.keys(newPlayers).length)),
+    openingPending: false,
+    discards: undefined,
     phase: 'betting',
     phaseStartedAt: Date.now(),
     turnStartedAt: Date.now(),

@@ -118,8 +118,7 @@ export function useDealerAnimation(ref: RefObject<HTMLDivElement | null>, game: 
     lastTake.current = clip;
 
     const cards = targets(stage, draws);
-    // Fan out simultaneous peer cards in large rooms to keep the turn timer usable.
-    const throws = Math.min(cards.length, 6);
+    const throws = cards.length;
     const fast = cue === 'twentyOne' || cue === 'over' || cue === 'double' || cue === 'draw';
     const cycle = Math.min(fast ? 240 : 390, 960 / Math.max(throws, 1));
     const duration = throws * cycle;
@@ -138,7 +137,7 @@ export function useDealerAnimation(ref: RefObject<HTMLDivElement | null>, game: 
       for (let i = 0; i < throws; i++) sounds.cardDeal((i + 4 / poses.length) * cycle / 1000);
       const scores = new Map<Element, number>();
       cards.forEach((card, i) => {
-        const release = (Math.floor(i * throws / cards.length) + 4 / poses.length) * cycle;
+        const release = (i + 4 / poses.length) * cycle;
         fly(card, glove, release);
         const score = card.closest('.hand')?.querySelector('.hand-value');
         if (score && !card.classList.contains('pcard--back')) scores.set(score, release);

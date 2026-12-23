@@ -16,9 +16,14 @@ export function newCards(before: GameState | undefined, game: GameState): Draw[]
     const previous = before.players[player];
     if (!previous) continue;
     if (current.hands.length === previous.hands.length + 1) {
-      // A split moves the pair, then deals the second card of both new hands.
-      const hand = previous.activeHandIndex;
-      draws.push({ player, hand, card: 1 }, { player, hand: hand + 1, card: 1 });
+      // Existing cards move with their hands. Only new draws should fly.
+      const first = previous.activeHandIndex;
+      for (let hand = first; hand < current.hands.length; hand++) {
+        const oldLength = hand <= first + 1 ? 1 : previous.hands[hand - 1].cards.length;
+        for (let card = oldLength; card < current.hands[hand].cards.length; card++) {
+          draws.push({ player, hand, card });
+        }
+      }
       continue;
     }
     current.hands.forEach((h, hand) => {
@@ -30,7 +35,7 @@ export function newCards(before: GameState | undefined, game: GameState): Draw[]
   for (let card = before.dealer.cards.length; card < game.dealer.cards.length; card++) {
     draws.push({ hand: 0, card });
   }
-  return draws.toSorted((a, b) => a.card - b.card);
+  return before.phase === 'betting' ? draws.toSorted((a, b) => a.card - b.card) : draws;
 }
 
 // Letter groups drive discrete mouth drawings, with a short rest between words.

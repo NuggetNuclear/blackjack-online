@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { GameState, PlayerState } from '@/features/blackjack/lib/blackjack';
+import { GameState, PlayerState, activePlayerId } from '@/features/blackjack/lib/blackjack';
 import HandDisplay from '@/features/blackjack/components/HandDisplay';
 import { useLanguage } from '@/shared/i18n/useLanguage';
 import { formatCurrency } from '@/shared/lib/format';
@@ -70,7 +70,7 @@ function SeatContent({
     <div data-player={player.id} className={`seat-box${compact ? ' seat-box--compact' : ''}`}>
       <div className={`seat-hands${isSplit ? ' seat-hands--split' : ''}`}>
         {player.hands.map((hand, handIdx) => {
-          const active = gameState.phase === 'playing' && handIdx === player.activeHandIndex && isHandActionable(hand);
+          const active = activePlayerId(gameState) === player.id && handIdx === player.activeHandIndex && isHandActionable(hand);
           const displayHand = isMe && gameState.phase === 'betting' && !player.ready && handIdx === 0 && currentBet !== undefined
             ? { ...hand, bet: currentBet }
             : hand;

@@ -1,4 +1,4 @@
-import { handValue, type GameState, type PlayerState } from './blackjack.ts';
+import { activePlayerId, handValue, type GameState, type PlayerState } from './blackjack.ts';
 
 // The dealer only reacts to public cards and the local player's actions.
 // In particular, never read the rank or value of the hole card here.
@@ -29,5 +29,5 @@ export function dealerCue(game: GameState, player: PlayerState | undefined, bet:
   if (hand.cards.length > 2) return 'hit';
   if (hands.length > 1) return 'split';
   if (hand.insuranceDecided) return hand.insuranceBet ? 'insured' : 'declined';
-  return 'turn';
+  return activePlayerId(game) === player?.id ? 'turn' : 'watch';
 }

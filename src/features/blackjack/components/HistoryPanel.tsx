@@ -1,19 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BetRecord } from '@/features/blackjack/lib/history';
+import { netOf, type BetRecord } from '@/features/blackjack/lib/history';
 import { formatCurrency } from '@/shared/lib/format';
 import { useLanguage } from '@/shared/i18n/useLanguage';
 import { IconHistory } from '@/features/blackjack/components/Icons';
 
 interface HistoryPanelProps {
   history: BetRecord[];
-}
-
-function netOf(record: BetRecord): number {
-  if (record.result === 'lose') return -record.bet;
-  if (record.result === 'push') return 0;
-  return record.payout - record.bet;
 }
 
 export default function HistoryPanel({ history }: HistoryPanelProps) {
@@ -70,11 +64,11 @@ export default function HistoryPanel({ history }: HistoryPanelProps) {
             {history.length > 0 && (
               <div className="flex items-center justify-between gap-3 px-4 pt-3">
                 <div className="flex flex-wrap gap-1" aria-hidden="true">
-                  {recent.map((r) => {
+                  {recent.map((r, i) => {
                     const net = netOf(r);
                     return (
                       <span
-                        key={`${r.round}-${r.timestamp}`}
+                        key={`${r.round}-${r.timestamp}-${i}`}
                         className={`h-2.5 w-2.5 rounded-full ${net > 0 ? 'bg-emerald-400' : net < 0 ? 'bg-red-400' : 'bg-slate-400'}`}
                       />
                     );
@@ -91,7 +85,7 @@ export default function HistoryPanel({ history }: HistoryPanelProps) {
                 <p className="py-6 text-center text-[13px] font-medium text-white/45">{t.history.empty}</p>
               )}
               <ul className="m-0 list-none divide-y divide-white/10 p-0">
-                {history.toReversed().map((r) => {
+                {history.toReversed().map((r, i) => {
                   const net = netOf(r);
                   const netStr = net > 0 ? `+${formatCurrency(net)}` : net < 0 ? `−${formatCurrency(-net)}` : formatCurrency(0);
                   const netColor = net > 0
@@ -100,7 +94,7 @@ export default function HistoryPanel({ history }: HistoryPanelProps) {
                       ? 'text-red-300 bg-red-500/12 border-red-400/30'
                       : 'text-white/70 bg-white/5 border-white/15';
                   return (
-                    <li key={`${r.round}-${r.timestamp}`} className="flex items-center justify-between gap-3 py-2.5">
+                    <li key={`${r.round}-${r.timestamp}-${i}`} className="flex items-center justify-between gap-3 py-2.5">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 text-[12px] font-semibold text-white/85">
                           <span className="tabular-nums text-[var(--brass-300)]">#{r.round}</span>

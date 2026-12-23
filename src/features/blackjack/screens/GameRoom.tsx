@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
+import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import {
   startNewRound,
   canDoubleDown,
   canSplit,
   canSurrender,
   dealerShowsAce,
+  activePlayerId,
   type PlayerState,
 } from '@/features/blackjack/lib/blackjack';
 import { readPresentation, saveOption, type Option } from '../lib/presentation';
@@ -27,6 +28,7 @@ import { readStorage, writeStorage } from '@/shared/lib/storage';
 import { isBettingOpen } from '@/features/blackjack/lib/clock';
 
 const BOTTOM_OFFSET_OPTIONS = [0, 16, 32] as const;
+const INTENT_TIMEOUT_MS = 3_000;
 const BOTTOM_OFFSET_STORAGE_KEY = 'bj_bottom_offset_index';
 const BOTTOM_OFFSET_CHANGE_EVENT = 'bj-bottom-offset-change';
 
@@ -116,6 +118,8 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
     syncGameState,
     sendAction,
     sendBet,
+    audit,
+    handleRequestCut,
   } = room;
   const { t } = useLanguage();
   useViewportHeight();
@@ -130,6 +134,12 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
 
   // Local UI state not in hooks
   const [currentBet, setCurrentBet] = useState(0);
+  // Peers never run handleNewRound, so drop last round's chips when betting reopens.
+  const [bettingRound, setBettingRound] = useState(gameState.roundNumber);
+  if (gameState.phase === 'betting' && bettingRound !== gameState.roundNumber) {
+    setBettingRound(gameState.roundNumber);
+    setCurrentBet(0);
+  }
   const [preferences, setPreferences] = useState(readPresentation);
   const toggle = (key: Option) => {
     const next = { ...preferences, [key]: !preferences[key] };
@@ -175,17 +185,36 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
   // local UI balance optimistically; the authoritative balance is persisted
   // from host state inside useRoomConnection upon sync.
 
+  // Until the host's sync shows the effect of a peer's intent, a second click
+  // would reach the host after the first one was applied and act on the next
+  // split hand or an unseen card. The timeout allows a retry if it was rejected.
+  const inFlight = useRef({ key: '', at: 0 });
+  const claimIntent = useCallback(() => {
+    if (isHostRef.current) return true;
+    const { roundNumber, players } = gameStateRef.current;
+    const me = players[myId];
+    if (!me) return false;
+    const key = [roundNumber, me.ready, me.activeHandIndex, ...me.hands.map((hand) => hand.cards.length)].join(':');
+    const now = Date.now();
+    if (inFlight.current.key === key && now - inFlight.current.at < INTENT_TIMEOUT_MS) return false;
+    inFlight.current = { key, at: now };
+    return true;
+  }, [gameStateRef, isHostRef, myId]);
+
   const handleHit = useCallback(() => {
+    if (!claimIntent()) return;
     sounds.hit();
     sendAction('hit');
-  }, [sendAction]);
+  }, [claimIntent, sendAction]);
 
   const handleStand = useCallback(() => {
+    if (!claimIntent()) return;
     sounds.stand();
     sendAction('stand');
-  }, [sendAction]);
+  }, [claimIntent, sendAction]);
 
   const handleDouble = useCallback(() => {
+    if (!claimIntent()) return;
     sounds.double();
     if (!isHostRef.current) {
       const latestPlayer = gameStateRef.current.players[myId];
@@ -195,9 +224,10 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
       }
     }
     sendAction('double');
-  }, [balance, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
+  }, [balance, claimIntent, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
 
   const handleSurrender = useCallback(() => {
+    if (!claimIntent()) return;
     sounds.surrender();
     if (!isHostRef.current) {
       const state = gameStateRef.current;
@@ -208,9 +238,10 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
       }
     }
     sendAction('surrender');
-  }, [balance, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
+  }, [balance, claimIntent, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
 
   const handleSplit = useCallback(() => {
+    if (!claimIntent()) return;
     sounds.split();
     if (!isHostRef.current) {
       const state = gameStateRef.current;
@@ -221,7 +252,7 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
       }
     }
     sendAction('split');
-  }, [balance, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
+  }, [balance, claimIntent, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendAction]);
 
   const handleInsure = useCallback(() => {
     const state = gameStateRef.current;
@@ -276,6 +307,7 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
     if (clockOffsetMs === null || !isBettingOpen(gameStateRef.current, Date.now() + clockOffsetMs)) return;
     if (bet <= 0 || bet > balance) return;
     if (gameStateRef.current.players[myId]?.ready) return;
+    if (!claimIntent()) return;
 
     sounds.bet();
     setCurrentBet(bet);
@@ -284,7 +316,7 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
       updateOptimisticBalance(balance - bet);
     }
     sendBet(bet);
-  }, [balance, clockOffsetMs, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendBet]);
+  }, [balance, claimIntent, clockOffsetMs, gameStateRef, isHostRef, myId, updateOptimisticBalance, sendBet]);
 
   const handleConfirmBet = useCallback(() => {
     handleConfirmBetWith(currentBet);
@@ -317,7 +349,7 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
   const hasActiveWager = gameState.phase !== 'results' && (myPlayer?.hands.some((hand) => hand.bet > 0) ?? false);
   const activeHandDetails = myPlayer?.hands[myPlayer.activeHandIndex];
   const activeHandDealt = !!activeHandDetails && activeHandDetails.cards.length >= 2;
-  const canAct = gameState.phase === 'playing' && !!myPlayer && !!activeHandDetails
+  const canAct = activePlayerId(gameState) === myId && !!myPlayer && !!activeHandDetails
     && activeHandDealt
     && !activeHandDetails.stood && !activeHandDetails.busted
     && !activeHandDetails.surrendered && !activeHandDetails.blackjack
@@ -413,6 +445,8 @@ function GameSession({ room }: { room: ReturnType<typeof useRoomConnection> }) {
       preferences={preferences}
       toggle={toggle}
       roomCode={roomCode}
+      audit={audit}
+      onRequestCut={handleRequestCut}
       copied={copied}
       connectionStatus={connectionStatus ? t.entry.status[connectionStatus] : ''}
       localToast={localToast}

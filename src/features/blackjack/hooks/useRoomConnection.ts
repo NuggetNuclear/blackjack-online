@@ -9,18 +9,23 @@ import {
   createInitialGameState,
   createEmptyHand,
   playerHit,
+  removeSeat,
+  turnKey,
+  registerSeed,
+  revealSeed,
+  requestCut,
   playerStand,
   playerDoubleDown,
   playerSurrender,
   playerSplit,
   playerInsure,
   playerDeclineInsurance,
-  startNewRound,
   sanitizeStateForBroadcast,
   isDealerBlackjackPending,
 } from '@/features/blackjack/lib/blackjack';
 import {
   isRecord,
+  isHex32,
   isValidBet,
   isValidPlayerAction,
   isValidGameStateSync,
@@ -32,6 +37,7 @@ import {
   ROOM_CODE_PATTERN,
 } from '@/features/blackjack/lib/validation';
 import { P2PConnection, GameMessage, PlayerActionKind } from '@/features/blackjack/lib/p2p';
+import { ShoeAuditor, type AuditReport } from '@/features/blackjack/lib/shoeAudit';
 import { getBalance, setBalance } from '@/features/blackjack/lib/wallet';
 import { readStorage, writeStorage, removeStorage } from '@/shared/lib/storage';
 import { EntryGate } from '@/features/blackjack/lib/entry';
@@ -93,10 +99,12 @@ interface UseRoomConnectionReturn {
   handleCopyLink: () => void;
   handleSwitchToSpectator: () => void;
   handleJoinFromSpectator: () => Promise<void>;
-  syncGameState: (state: GameState) => void;
+  syncGameState: React.Dispatch<React.SetStateAction<GameState>>;
   sendAction: (action: PlayerActionKind) => void;
   sendBet: (bet: number) => void;
-  sendNewRound: () => void;
+  /** Verdict on the shuffle, on guests only. */
+  audit: AuditReport | null;
+  handleRequestCut: () => void;
 }
 
 export function useRoomConnection(): UseRoomConnectionReturn {
@@ -114,7 +122,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
   const entryGate = useRef(new EntryGate());
   const expectedHostRef = useRef('');
   const [balance, setLocalBalance] = useState(1000);
-  const [gameState, setGameState] = useState<GameState>(() => createInitialGameState());
+  const [gameState, commitGameState] = useState<GameState>(() => createInitialGameState());
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('');
   const [localToast, setLocalToast] = useState('');
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -146,12 +154,38 @@ export function useRoomConnection(): UseRoomConnectionReturn {
       hostPlayerBalancesRef.current.set(`cid:${cid}`, bal);
     }
   }, []);
+  // Single entry point for every state transition. The next state is computed
+  // synchronously from the ref, never from the last rendered state, so a bet and
+  // a leave landing before the same render are applied in order, and the ledger
+  // always holds each seat's balance after its latest transition.
+  const setGameState = useCallback((action: React.SetStateAction<GameState>) => {
+    const prev = gameStateRef.current;
+    const next = typeof action === 'function' ? action(prev) : action;
+    if (next === prev) return;
+    gameStateRef.current = next;
+    if (isHostRef.current) {
+      for (const [pid, p] of Object.entries(next.players)) recordHostPlayerBalance(pid, p.balance);
+    }
+    // Host broadcast, sanitized (no deck, hole card masked). It happens here and
+    // not after rendering, so guests receive every transition, in order, and can
+    // check each one against the rules.
+    if (isHostRef.current) {
+      p2pRef.current?.send({ type: 'game-state-sync', payload: sanitizeStateForBroadcast(next), senderId: 'host' });
+    }
+    commitGameState(next);
+  }, [recordHostPlayerBalance]);
   // BUG-FIX: Track when a non-host spectator has requested to join as a player.
   // This defers the `isSpectator = false` flip until the host confirms the join
   // via a `game-state-sync` that includes the player. Without this, the UI
   // showed player controls immediately but the game state didn't have the player yet.
   const pendingJoinRef = useRef(false);
   const seatJoinRef = useRef(false);
+  /** This guest gave up its seat and the host has not confirmed it yet. */
+  const leavingRef = useRef(false);
+  const auditorRef = useRef<ShoeAuditor | null>(null);
+  const [audit, setAudit] = useState<AuditReport | null>(null);
+  /** Whether the last host sync showed this peer in a seat. */
+  const seatedRef = useRef(false);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
@@ -172,14 +206,6 @@ export function useRoomConnection(): UseRoomConnectionReturn {
       if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
     };
   }, []);
-  useEffect(() => {
-    gameStateRef.current = gameState;
-    if (isHostRef.current) {
-      for (const [pid, p] of Object.entries(gameState.players)) {
-        recordHostPlayerBalance(pid, p.balance);
-      }
-    }
-  }, [gameState, recordHostPlayerBalance]);
   useEffect(() => { myIdRef.current = myId; }, [myId]);
   useEffect(() => {
     if (!entryHydrated) return;
@@ -224,6 +250,10 @@ export function useRoomConnection(): UseRoomConnectionReturn {
     expectedHostRef.current = '';
     pendingJoinRef.current = false;
     seatJoinRef.current = false;
+    seatedRef.current = false;
+    leavingRef.current = false;
+    auditorRef.current = null;
+    setAudit(null);
     sessionRef.current += 1;
     setSessionKey(sessionRef.current);
     const activeP2P = p2pRef.current;
@@ -247,26 +277,12 @@ export function useRoomConnection(): UseRoomConnectionReturn {
     lastSyncedBalanceRef.current = null;
     hostPlayerBalancesRef.current.clear();
     peerClientMapRef.current.clear();
-  }, []);
+  }, [setGameState]);
 
   // Load balance on mount
   useEffect(() => {
     void getBalance().then(setLocalBalance);
   }, []);
-
-  // Host-authoritative broadcast: whenever canonical state commits, replicate
-  // the sanitized version (no deck, hole card masked) to all peers. Keeping the
-  // send OUT of setState updaters keeps the updaters pure — React may invoke an
-  // updater more than once (StrictMode, interrupted renders), and a send inside
-  // one can broadcast a transient state that never actually commits.
-  useEffect(() => {
-    if (!isHostRef.current || !p2pRef.current) return;
-    p2pRef.current.send({
-      type: 'game-state-sync',
-      payload: sanitizeStateForBroadcast(gameState),
-      senderId: 'host',
-    });
-  }, [gameState]);
 
   // Host wallet persistence: mirror of the peer-side `game-state-sync` handler.
   // Whenever authoritative state changes the host's own balance, persist it.
@@ -283,13 +299,13 @@ export function useRoomConnection(): UseRoomConnectionReturn {
   }, [gameState, myId]);
 
   // Set canonical state on the host; replication happens in the effect above.
-  const syncGameState = useCallback((state: GameState) => {
-    setGameState(state);
-  }, []);
+  const syncGameState = setGameState;
 
   // Host-authoritative: apply a player action on the host side
-  const applyActionOnHost = useCallback((playerId: string, action: PlayerActionKind) => {
+  const applyActionOnHost = useCallback((playerId: string, action: PlayerActionKind, turn = turnKey(gameStateRef.current, playerId)) => {
     setGameState((prev) => {
+      // The sender decided on a hand that has already moved on.
+      if (turn !== turnKey(prev, playerId)) return prev;
       // While the dealer holds a still-hidden blackjack the round is already
       // decided; only insurance decisions are accepted until the reveal.
       if (
@@ -323,7 +339,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
           return prev;
       }
     });
-  }, []);
+  }, [setGameState]);
 
   // Handle P2P messages
   const handleMessage = useCallback(
@@ -339,20 +355,28 @@ export function useRoomConnection(): UseRoomConnectionReturn {
           const name = sanitizePlayerName(payload?.name);
           if (!name) break; // Malformed join — ignore
 
-          const clientId = sanitizeClientId(payload?.clientId);
+          // A re-sent join must not touch a live seat: it would refund a bet the
+          // host already applied, or rewrite the ledger of another client ID.
+          if (gameStateRef.current.players[peerId]) break;
+
+          // The first client ID a connection declares is the one it keeps.
+          const clientId = peerClientMapRef.current.get(peerId) ?? sanitizeClientId(payload?.clientId);
           if (clientId) {
             peerClientMapRef.current.set(peerId, clientId);
+            // One bankroll, one seat. A reload joins again before the old
+            // connection times out: the new connection replaces the old seat,
+            // whose wager is forfeited like any other leave.
+            for (const [otherId, otherClientId] of peerClientMapRef.current) {
+              if (otherId !== peerId && otherClientId === clientId) {
+                setGameState((prev) => removeSeat(prev, otherId));
+              }
+            }
           }
           const recordedByClient = clientId ? hostPlayerBalancesRef.current.get(`cid:${clientId}`) : undefined;
-          const recordedByPeer = hostPlayerBalancesRef.current.get(peerId);
-          const recordedBalance = recordedByClient ?? recordedByPeer;
-          const rawBalance = recordedBalance !== undefined ? recordedBalance : sanitizeJoinBalance(payload?.balance);
+          const recordedBalance = recordedByClient ?? hostPlayerBalancesRef.current.get(peerId);
+          const rawBalance = recordedBalance ?? sanitizeJoinBalance(payload?.balance);
           const pBalance = rawBalance <= 0 && recordedBalance !== undefined ? 100 : rawBalance;
-          recordHostPlayerBalance(peerId, pBalance);
 
-          // A re-sent join must not reset a live seat (it would refund a bet
-          // the host already applied and restore a client-declared balance).
-          if (gameStateRef.current.players[peerId]) break;
           if (Object.keys(gameStateRef.current.players).length >= MAX_TABLE_SEATS) {
             p2pRef.current?.sendTo(peerId, {
               type: 'game-state-sync',
@@ -412,16 +436,16 @@ export function useRoomConnection(): UseRoomConnectionReturn {
         case 'player-bet': {
           if (!isHostRef.current) break; // Only host processes bets
           if (!isRecord(msg.payload)) break;
-          const { playerId, bet } = msg.payload as { playerId?: unknown; bet?: unknown };
+          const { playerId, bet, turn } = msg.payload as { playerId?: unknown; bet?: unknown; turn?: unknown };
           if (typeof playerId !== 'string' || playerId !== msg.senderId) break;
           setGameState((prev) => {
             if (!isBettingOpen(prev)) return prev;
             const player = prev.players[msg.senderId];
             if (!player) return prev;
             if (player.ready) return prev;
+            if (turn !== undefined && turn !== turnKey(prev, msg.senderId)) return prev; // Meant for another round
             if (!isValidBet(bet, player.balance)) return prev;
             const remainingBalance = player.balance - bet;
-            recordHostPlayerBalance(msg.senderId, remainingBalance);
             return {
               ...prev,
               tableMessage: undefined,
@@ -441,11 +465,30 @@ export function useRoomConnection(): UseRoomConnectionReturn {
         case 'player-action': {
           if (!isHostRef.current) break; // Only host processes actions
           if (!isRecord(msg.payload)) break;
-          const { playerId, action } = msg.payload as { playerId?: unknown; action?: unknown };
+          const { playerId, action, turn } = msg.payload as { playerId?: unknown; action?: unknown; turn?: unknown };
           if (typeof playerId !== 'string' || playerId !== msg.senderId) break;
-          if (!isValidPlayerAction(action)) break;
+          if (!isValidPlayerAction(action) || typeof turn !== 'string') break;
           if (gameStateRef.current.phase !== 'playing') break;
-          applyActionOnHost(playerId, action);
+          applyActionOnHost(playerId, action, turn);
+          break;
+        }
+        case 'seed-commit': {
+          if (!isHostRef.current || !isRecord(msg.payload)) break;
+          const { commit } = msg.payload;
+          if (isHex32(commit)) setGameState((prev) => registerSeed(prev, msg.senderId, commit));
+          break;
+        }
+        case 'seed-reveal': {
+          if (!isHostRef.current || !isRecord(msg.payload)) break;
+          const { drawId, seed, next } = msg.payload;
+          if (typeof drawId !== 'string' || !isHex32(seed) || !isHex32(next)) break;
+          // A late reveal still registers the seed for the next draw.
+          setGameState((prev) => registerSeed(revealSeed(prev, msg.senderId, drawId, seed), msg.senderId, next));
+          break;
+        }
+        case 'shoe-cut': {
+          if (!isHostRef.current) break;
+          setGameState((prev) => (prev.players[msg.senderId] ? requestCut(prev) : prev));
           break;
         }
         case 'game-state-sync': {
@@ -456,6 +499,12 @@ export function useRoomConnection(): UseRoomConnectionReturn {
             if (!isValidGameStateSync(msg.payload)) break;
             const nextState = msg.payload;
             setGameState(nextState);
+            if (myIdRef.current) {
+              auditorRef.current ??= new ShoeAuditor();
+              const { report, outbox } = auditorRef.current.observe(nextState, myIdRef.current);
+              setAudit(report);
+              for (const message of outbox) p2pRef.current?.send({ ...message, senderId: myIdRef.current });
+            }
             // Clear connection banners (e.g. "Waiting for leader...") when the
             // table opens for the first time.
             if (nextState.tableOpen) {
@@ -465,7 +514,9 @@ export function useRoomConnection(): UseRoomConnectionReturn {
             }
             const currentMyId = myIdRef.current;
             const me = currentMyId ? nextState.players[currentMyId] : undefined;
+            if (!me) leavingRef.current = false;
             if (me) {
+              seatedRef.current = true;
               const nextBalance = nextState.phase === 'results' && me.balance <= 0 ? 100 : me.balance;
               // Always reconcile the displayed balance with the canonical value,
               // even if it matches what we last persisted — an optimistic local
@@ -488,7 +539,15 @@ export function useRoomConnection(): UseRoomConnectionReturn {
               if (pendingJoinRef.current) {
                 pendingJoinRef.current = false;
                 setIsSpectator(false);
+                setConnectionStatus((s) => (s === 'spectating' ? '' : s));
               }
+            } else if (seatedRef.current || Object.keys(nextState.players).length >= MAX_TABLE_SEATS) {
+              // The table is full, or another connection of this client took the
+              // seat. Watch instead of showing controls for a seat that does
+              // not exist; joining again stays available.
+              seatedRef.current = false;
+              setIsSpectator(true);
+              setConnectionStatus('spectating');
             }
           }
           break;
@@ -504,14 +563,6 @@ export function useRoomConnection(): UseRoomConnectionReturn {
           }
           break;
         }
-        case 'new-round': {
-          if (!isHostRef.current) {
-            const expectedHostId = expectedHostRef.current;
-            if (expectedHostId && msg.senderId !== expectedHostId) break;
-            setGameState((prev) => (prev.phase === 'results' ? startNewRound(prev) : prev));
-          }
-          break;
-        }
         case 'player-leave': {
           if (!isHostRef.current) break;
           // A peer may only remove itself; the seat name comes from our own
@@ -519,17 +570,8 @@ export function useRoomConnection(): UseRoomConnectionReturn {
           if (!isRecord(msg.payload)) break;
           const { playerId } = msg.payload as { playerId?: unknown };
           if (typeof playerId !== 'string' || playerId !== msg.senderId) break;
-          const existing = gameStateRef.current.players[msg.senderId];
-          if (existing) {
-            recordHostPlayerBalance(msg.senderId, existing.balance);
-          }
-          const name = existing?.name;
-          setGameState((prev) => {
-            if (!prev.players[msg.senderId]) return prev;
-            const newPlayers = { ...prev.players };
-            delete newPlayers[msg.senderId];
-            return { ...prev, players: newPlayers };
-          });
+          const name = gameStateRef.current.players[msg.senderId]?.name;
+          setGameState((prev) => removeSeat(prev, msg.senderId));
           if (name) showToast(`${name} left`);
           break;
         }
@@ -538,23 +580,14 @@ export function useRoomConnection(): UseRoomConnectionReturn {
           if (!isRecord(msg.payload)) break;
           const { playerId } = msg.payload as { playerId?: unknown };
           if (typeof playerId !== 'string' || playerId !== msg.senderId) break;
-          const existing = gameStateRef.current.players[msg.senderId];
-          if (existing) {
-            recordHostPlayerBalance(msg.senderId, existing.balance);
-          }
-          const name = existing?.name;
-          setGameState((prev) => {
-            if (!prev.players[msg.senderId]) return prev;
-            const newPlayers = { ...prev.players };
-            delete newPlayers[msg.senderId];
-            return { ...prev, players: newPlayers };
-          });
+          const name = gameStateRef.current.players[msg.senderId]?.name;
+          setGameState((prev) => removeSeat(prev, msg.senderId));
           if (name) showToast(`${name} is now spectating`);
           break;
         }
       }
     },
-    [applyActionOnHost, createPlayerState, recordHostPlayerBalance, showToast]
+    [applyActionOnHost, createPlayerState, setGameState, showToast]
   );
 
   const attachPeerListeners = useCallback((p2p: P2PConnection) => {
@@ -570,15 +603,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
         // act for, blocking the round. The state broadcast is handled
         // automatically by the game-state-sync effect once this commits.
         const leaving = gameStateRef.current.players[peerId];
-        if (leaving) {
-          recordHostPlayerBalance(peerId, leaving.balance);
-        }
-        setGameState((prev) => {
-          if (!prev.players[peerId]) return prev;
-          const newPlayers = { ...prev.players };
-          delete newPlayers[peerId];
-          return { ...prev, players: newPlayers };
-        });
+        setGameState((prev) => removeSeat(prev, peerId));
         if (leaving) showToast(`${leaving.name} disconnected`);
         return;
       }
@@ -587,16 +612,17 @@ export function useRoomConnection(): UseRoomConnectionReturn {
         resetRoomState({ field: 'connection', code: 'hostLeft' });
       }
     });
-  }, [handleMessage, recordHostPlayerBalance, resetRoomState, showToast]);
+  }, [handleMessage, resetRoomState, setGameState, showToast]);
 
   // Send an action intent (non-host sends to host; host applies directly)
   const sendAction = useCallback((action: PlayerActionKind) => {
     if (isHostRef.current) {
       applyActionOnHost(myId, action);
     } else {
+      if (action !== 'stand' && action !== 'decline-insurance') auditorRef.current?.noteMove(action, myId);
       p2pRef.current?.send({
         type: 'player-action',
-        payload: { playerId: myId, action },
+        payload: { playerId: myId, action, turn: turnKey(gameStateRef.current, myId) },
         senderId: myId,
       });
     }
@@ -628,18 +654,19 @@ export function useRoomConnection(): UseRoomConnectionReturn {
       return;
     }
 
+    auditorRef.current?.noteMove('bet', myId, bet);
     p2pRef.current?.send({
       type: 'player-bet',
-      payload: { playerId: myId, bet },
+      payload: { playerId: myId, bet, turn: turnKey(gameStateRef.current, myId) },
       senderId: myId,
     });
-  }, [myId]);
+  }, [myId, setGameState]);
 
-  const sendNewRound = useCallback(() => {
-    if (p2pRef.current) {
-      p2pRef.current.send({ type: 'new-round', payload: {}, senderId: myId });
-    }
-  }, [myId]);
+  const handleRequestCut = useCallback(() => {
+    if (isHostRef.current) { setGameState(requestCut); return; }
+    auditorRef.current?.noteCutRequest();
+    p2pRef.current?.send({ type: 'shoe-cut', payload: {}, senderId: myId });
+  }, [myId, setGameState]);
 
   // ==================== Room Management ====================
 
@@ -700,15 +727,17 @@ export function useRoomConnection(): UseRoomConnectionReturn {
       setIsSpectator(action === 'join' && spectator);
       setRoomCode(action === 'create' ? createdCode : action === 'join' ? code : '');
       if (host) {
-        recordHostPlayerBalance(peerId, bal);
         const initial = {
           ...createInitialGameState(roomSettings),
           tableOpen: action === 'solo', hostId: peerId, hostName: name,
           players: { [peerId]: createPlayerState(peerId, name, bal) },
         };
-        gameStateRef.current = initial;
         setGameState(initial);
       } else {
+        // Confirmed by the first sync that shows the seat.
+        pendingJoinRef.current = !spectator;
+        auditorRef.current = new ShoeAuditor();
+        if (!spectator) auditorRef.current.noteJoin(bal);
         const clientId = getOrCreateClientId();
         connection!.send({
           type: spectator ? 'spectator-join' : 'player-join',
@@ -727,7 +756,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
     } finally {
       if (entryGate.current.finish(attempt)) setPendingAction(null);
     }
-  }, [attachPeerListeners, createPlayerState, inputRoomCode, playerName, recordHostPlayerBalance, roomSettings]);
+  }, [attachPeerListeners, createPlayerState, inputRoomCode, playerName, roomSettings, setGameState]);
 
   const handleCreateRoom = useCallback(() => enterRoom('create'), [enterRoom]);
   const handleJoinRoom = useCallback((spectator = false) => enterRoom('join', spectator), [enterRoom]);
@@ -741,7 +770,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
     setScreen('game');
     setConnectionStatus('');
     showToast('Table open');
-  }, [showToast]);
+  }, [setGameState, showToast]);
 
   const handleExitRoom = useCallback(() => {
     // When a player leaves mid-game, their active bet is forfeited.
@@ -762,35 +791,36 @@ export function useRoomConnection(): UseRoomConnectionReturn {
     if (isSpectator) return;
 
     if (isHostRef.current) {
-      const existing = gameStateRef.current.players[myId];
-      if (existing) {
-        recordHostPlayerBalance(myId, existing.balance);
-      }
-      setGameState((prev) => {
-        const newPlayers = { ...prev.players };
-        delete newPlayers[myId];
-        return { ...prev, players: newPlayers };
-      });
+      setGameState((prev) => removeSeat(prev, myId));
     } else if (p2pRef.current) {
+      leavingRef.current = !!gameStateRef.current.players[myId];
+      auditorRef.current?.noteLeave();
       p2pRef.current.send({ type: 'player-spectate', payload: { playerId: myId, name: playerName }, senderId: myId });
-      setGameState((prev) => {
-        const newPlayers = { ...prev.players };
-        delete newPlayers[myId];
-        return { ...prev, players: newPlayers };
-      });
+      setGameState((prev) => removeSeat(prev, myId));
     }
 
+    seatedRef.current = false;
+    pendingJoinRef.current = false;
     setIsSpectator(true);
     setConnectionStatus('spectating');
-  }, [myId, playerName, isSpectator, recordHostPlayerBalance]);
+  }, [myId, playerName, isSpectator, setGameState]);
 
   const handleJoinFromSpectator = useCallback(async () => {
-    if (!isSpectator || pendingJoinRef.current || seatJoinRef.current) return;
+    // An unconfirmed join does not block another try: the host ignores repeats
+    // from a seated peer, and a join that found the table full gets no reply.
+    // The old seat must be gone first, or its last syncs would pass for the new one.
+    if (!isSpectator || seatJoinRef.current || leavingRef.current) return;
     const session = sessionRef.current;
     seatJoinRef.current = true;
     const walletBal = await getBalance();
     if (session !== sessionRef.current) return;
     seatJoinRef.current = false;
+
+    if (isHostRef.current) {
+      const { players } = gameStateRef.current;
+      if (players[myId]) return;
+      if (Object.keys(players).length >= MAX_TABLE_SEATS) { showToast('Table is full'); return; }
+    }
 
     const recordedHostBal = isHostRef.current ? hostPlayerBalancesRef.current.get(myId) : undefined;
     const rawBal = recordedHostBal !== undefined ? recordedHostBal : walletBal;
@@ -801,7 +831,6 @@ export function useRoomConnection(): UseRoomConnectionReturn {
     const waitingForNextRound = gameStateRef.current.tableOpen && gameStateRef.current.phase !== 'betting';
 
     if (isHostRef.current) {
-      recordHostPlayerBalance(myId, bal);
       setGameState((prev) => ({
         ...prev,
         players: {
@@ -819,6 +848,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
       // window where the UI shows player controls but the game state has no
       // player entry — causing broken rendering (no hands, no bet panel).
       pendingJoinRef.current = true;
+      auditorRef.current?.noteJoin(bal);
       const clientId = getOrCreateClientId();
       p2pRef.current.send({ type: 'player-join', payload: { name: playerName, balance: bal, peerId: myId, clientId }, senderId: myId });
     }
@@ -828,7 +858,7 @@ export function useRoomConnection(): UseRoomConnectionReturn {
     } else {
       setConnectionStatus('');
     }
-  }, [createPlayerState, isSpectator, myId, playerName, recordHostPlayerBalance]);
+  }, [createPlayerState, isSpectator, myId, playerName, setGameState, showToast]);
 
   const handleCopyLink = useCallback(() => {
     const url = new URL(window.location.pathname, window.location.origin);
@@ -862,6 +892,6 @@ export function useRoomConnection(): UseRoomConnectionReturn {
     handleStartGame, handleExitRoom,
     handleCopyLink,
     handleSwitchToSpectator, handleJoinFromSpectator,
-    syncGameState, sendAction, sendBet, sendNewRound,
+    syncGameState, sendAction, sendBet, audit, handleRequestCut,
   };
 }

@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import {
   BETTING_TIMEOUT_MS,
   GameState,
   NEXT_ROUND_TIMEOUT_MS,
   PLAYER_ACTION_TIMEOUT_MS,
-  allPlayersFinished,
-  isDealerBlackjackPending,
+  activePlayerId,
+  finishOpening,
   hasPendingInsuranceDecision,
   autoStandTimedOutPlayers,
   flipDealerHoleCard,
@@ -19,188 +19,156 @@ import {
   hasActiveBets,
   restartPhaseTimer,
   addTableMessage,
+  restartDraw,
 } from '@/features/blackjack/lib/blackjack';
+import { isDrawPending } from '@/features/blackjack/lib/fairness';
 import { useLanguage } from '@/shared/i18n/useLanguage';
 
 interface UseDealerProgressionParams {
   gameState: GameState;
   gameStateRef: React.RefObject<GameState>;
   isHostRef: React.RefObject<boolean>;
-  syncGameState: (state: GameState) => void;
+  syncGameState: (next: GameState | ((prev: GameState) => GameState)) => void;
   onResultsTimeout: () => void;
 }
 
+const SEED_REVEAL_TIMEOUT_MS = 4_000;
+
+/** Time left until a deadline, never longer than the full duration even if the
+ *  host's system clock is moved backwards. */
+function msUntil(startedAt: number, duration: number): number {
+  return Math.min(duration, Math.max(0, startedAt + duration - Date.now()));
+}
+
+function everyoneReady(state: GameState): boolean {
+  return hasActiveBets(state) && Object.values(state.players).every((p) => p.ready);
+}
+
+/**
+ * Host-only timers that move the round forward.
+ *
+ * Every transition is a state updater that re-checks its own preconditions.
+ * `gameStateRef` lags updates that are queued but not committed, so building the
+ * next state from it would erase a bet, join or action that arrived just before
+ * the timer. The re-check also makes a late or repeated timer a no-op.
+ *
+ * Effects depend on the specific facts that schedule them, never on the whole
+ * state, so peers joining and leaving cannot keep postponing a timer.
+ */
 export function useDealerProgression({
   gameState, gameStateRef, isHostRef,
   syncGameState, onResultsTimeout,
 }: UseDealerProgressionParams) {
   const { t } = useLanguage();
-  const dealingRef = useRef(false);
+  const { phase, phaseStartedAt, turnStartedAt, tableOpen, tableMessage } = gameState;
+  const messageId = tableMessage?.id;
+  // Dealing waits for the joint shoe draw, and both deal timers run again after it.
+  const pendingDrawId = isDrawPending(gameState.draw) ? gameState.draw?.id : undefined;
+  const allReady = phase === 'betting' && everyoneReady(gameState);
+  const openingPending = phase === 'playing' && !!gameState.openingPending;
+  const insurancePending = hasPendingInsuranceDecision(gameState);
+  // Nobody left to act, including when every bettor has left the table.
+  const turnsDone = phase === 'playing' && !openingPending && !activePlayerId(gameState);
+  const dealerCardCount = gameState.dealer.cards.length;
+  const dealerHits = phase === 'dealer-turn' && shouldDealerHit(gameState);
 
-  // BUG-FIX: Reset dealingRef at the START of each betting phase.
-  // Previously it was reset on `phase !== 'betting'` which means it only cleared
-  // when leaving betting — but the flag needs to be clean when ENTERING betting
-  // so that the "all-ready" and "timeout" paths start fresh.
+  // Auto-clear transient table messages.
   useEffect(() => {
-    if (gameState.phase === 'betting') {
-      dealingRef.current = false;
-    }
-  }, [gameState.phase, gameState.phaseStartedAt]);
-
-  // Auto-clear transient table messages in a dedicated effect so phaseStartedAt
-  // updates do not prematurely cancel the cleanup timer.
-  useEffect(() => {
-    if (!gameState.tableOpen || !isHostRef.current || !gameState.tableMessage) return;
-    const msgId = gameState.tableMessage.id;
+    if (!tableOpen || !isHostRef.current || messageId === undefined) return;
     const timer = setTimeout(() => {
-      if (gameStateRef.current.tableMessage?.id === msgId) {
-        syncGameState({ ...gameStateRef.current, tableMessage: undefined });
-      }
+      syncGameState((prev) => prev.tableMessage?.id === messageId ? { ...prev, tableMessage: undefined } : prev);
     }, 4000);
     return () => clearTimeout(timer);
-  }, [gameState.tableOpen, gameState.tableMessage, syncGameState, gameStateRef, isHostRef]);
+  }, [tableOpen, messageId, syncGameState, isHostRef]);
 
   // Deal as soon as everyone is ready.
   useEffect(() => {
-    const currentPhase = gameState.phase;
-    if (currentPhase !== 'betting' || !gameState.tableOpen) return;
-    if (!isHostRef.current) return;
-
-    const players = Object.values(gameState.players);
-    if (players.length < 1) return;
-    if (!hasActiveBets(gameState)) return;
-
-    if (players.every((p) => p.ready) && !dealingRef.current) {
-      dealingRef.current = true;
-      const timer = setTimeout(() => {
-        // BUG-FIX: Double-check dealingRef inside the callback — prevents the
-        // race where the timeout fires simultaneously with the "all-ready" path.
-        if (gameStateRef.current.phase !== 'betting') return;
-        syncGameState(dealInitialCards(gameStateRef.current));
-      }, 600);
-      return () => {
-        clearTimeout(timer);
-        if (currentPhase === 'betting') {
-          dealingRef.current = false;
-        }
-      };
-    }
-  }, [gameState, syncGameState, gameStateRef, isHostRef]);
+    if (!allReady || pendingDrawId || !tableOpen || !isHostRef.current) return;
+    const timer = setTimeout(() => {
+      syncGameState((prev) => prev.tableOpen && prev.phaseStartedAt === phaseStartedAt && everyoneReady(prev)
+        ? dealInitialCards(prev) : prev);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [allReady, pendingDrawId, tableOpen, phaseStartedAt, syncGameState, isHostRef]);
 
   // Force the betting phase to move after 20s. If nobody bet, restart the counter.
+  // Independent of the all-ready timer: whichever runs second is a no-op.
   useEffect(() => {
-    if (gameState.phase !== 'betting' || !gameState.tableOpen || !isHostRef.current) return;
-    const elapsed = Date.now() - gameState.phaseStartedAt;
-    const remaining = Math.max(0, BETTING_TIMEOUT_MS - elapsed);
+    if (phase !== 'betting' || pendingDrawId || !tableOpen || !isHostRef.current) return;
     const timer = setTimeout(() => {
-      if (gameStateRef.current.phase !== 'betting') return;
-      // BUG-FIX: Check dealingRef BEFORE doing anything — if the "all-ready"
-      // path already set it, bail out. This is the core race-condition fix.
-      if (dealingRef.current) return;
+      syncGameState((prev) => {
+        if (!prev.tableOpen || prev.phase !== 'betting' || prev.phaseStartedAt !== phaseStartedAt || isDrawPending(prev.draw)) return prev;
+        const dealt = dealInitialCards(prev);
+        return dealt !== prev ? dealt : addTableMessage(restartPhaseTimer(prev), t.table.noBetsRestart);
+      });
+    }, msUntil(phaseStartedAt, BETTING_TIMEOUT_MS));
+    return () => clearTimeout(timer);
+  }, [tableOpen, phase, phaseStartedAt, pendingDrawId, syncGameState, isHostRef, t.table.noBetsRestart]);
 
-      if (hasActiveBets(gameStateRef.current)) {
-        dealingRef.current = true;
-        syncGameState(dealInitialCards(gameStateRef.current));
-        return;
-      }
-
-      let newState = restartPhaseTimer(gameStateRef.current);
-      newState = addTableMessage(newState, t.table.noBetsRestart);
-      syncGameState(newState);
-    }, remaining);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [gameState.tableOpen, gameState.phase, gameState.phaseStartedAt, syncGameState, gameStateRef, isHostRef, t.table.noBetsRestart]);
+  // Draw the shoe again without a player that never reveals a seed.
+  useEffect(() => {
+    if (!pendingDrawId || !isHostRef.current) return;
+    const timer = setTimeout(() => {
+      syncGameState((prev) => (prev.draw?.id === pendingDrawId ? restartDraw(prev) : prev));
+    }, SEED_REVEAL_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [pendingDrawId, syncGameState, isHostRef]);
 
   // Move results to the next betting window after NEXT_ROUND_TIMEOUT_MS (5s).
   useEffect(() => {
-    if (gameState.phase !== 'results' || !gameState.tableOpen || !isHostRef.current) return;
-    const elapsed = Date.now() - gameState.phaseStartedAt;
-    const remaining = Math.max(0, NEXT_ROUND_TIMEOUT_MS - elapsed);
+    if (phase !== 'results' || !tableOpen || !isHostRef.current) return;
     const timer = setTimeout(() => {
       if (gameStateRef.current.phase !== 'results') return;
       onResultsTimeout();
-    }, remaining);
+    }, msUntil(phaseStartedAt, NEXT_ROUND_TIMEOUT_MS));
     return () => clearTimeout(timer);
-  }, [gameState.tableOpen, gameState.phase, gameState.phaseStartedAt, onResultsTimeout, gameStateRef, isHostRef]);
+  }, [tableOpen, phase, phaseStartedAt, onResultsTimeout, gameStateRef, isHostRef]);
 
-  // 10-second player action timeout: auto-stand all remaining actionable hands.
+  // 10-second player action timeout: stand only the current hand.
   // The timer resets whenever turnStartedAt changes (i.e., after any player action).
   useEffect(() => {
-    if (gameState.phase !== 'playing' || !gameState.tableOpen) return;
-    if (!isHostRef.current) return;
-
-    const elapsed = Date.now() - gameState.turnStartedAt;
-    const remaining = Math.max(0, PLAYER_ACTION_TIMEOUT_MS - elapsed);
-
+    if (phase !== 'playing' || !tableOpen || !isHostRef.current) return;
     const timer = setTimeout(() => {
-      const currentState = gameStateRef.current;
-      if (currentState.phase !== 'playing') return;
-      const newState = autoStandTimedOutPlayers(currentState);
-      if (newState !== currentState) {
-        syncGameState(newState);
-      }
-    }, remaining);
+      // A different turnStartedAt means an action beat the timeout; the turn it
+      // opened has its own full deadline.
+      syncGameState((prev) => prev.tableOpen && prev.turnStartedAt === turnStartedAt
+        ? autoStandTimedOutPlayers(prev) : prev);
+    }, msUntil(turnStartedAt, PLAYER_ACTION_TIMEOUT_MS));
     return () => clearTimeout(timer);
-  }, [gameState.tableOpen, gameState.phase, gameState.turnStartedAt, syncGameState, gameStateRef, isHostRef]);
+  }, [tableOpen, phase, turnStartedAt, syncGameState, isHostRef]);
 
-  // Dealer turn — step 1: flip hole card
+  // Peek for dealer blackjack. Timing is identical for both outcomes, including insurance.
   useEffect(() => {
-    if (gameState.phase !== 'playing' || !gameState.tableOpen) return;
-    if (!isHostRef.current) return;
+    if (!openingPending || !tableOpen || !isHostRef.current) return;
+    const timer = setTimeout(() => {
+      syncGameState((prev) => prev.tableOpen && prev.phaseStartedAt === phaseStartedAt ? finishOpening(prev) : prev);
+    }, msUntil(phaseStartedAt, insurancePending ? 6200 : 1200));
+    return () => clearTimeout(timer);
+  }, [openingPending, insurancePending, tableOpen, phaseStartedAt, syncGameState, isHostRef]);
 
-    // Check if dealer has BJ based on actual card values (the dealer.blackjack
-    // flag is NOT set during dealInitialCards to avoid leaking the hole card).
-    const dealerHasBJ = isDealerBlackjackPending(gameState);
-
-    if (dealerHasBJ) {
-      // Give eligible players a 5s window to decide on insurance when dealer shows Ace;
-      // once all eligible players have decided (or if insurance doesn't apply), flip quickly.
-      const waitingOnInsurance = hasPendingInsuranceDecision(gameState);
-      const revealWindowMs = waitingOnInsurance ? 5000 : 1200;
-      const anchor = waitingOnInsurance ? gameState.phaseStartedAt : gameState.turnStartedAt;
-      const remaining = Math.max(0, revealWindowMs - (Date.now() - anchor));
-      const timer = setTimeout(() => {
-        if (gameStateRef.current.phase !== 'playing') return;
-        const flipped = flipDealerHoleCard(gameStateRef.current);
-        syncGameState(flipped);
-      }, remaining);
-      return () => clearTimeout(timer);
-    }
-
-    if (allPlayersFinished(gameState)) {
-      // Anchor to the last player action (turnStartedAt) for the same reason.
-      const remaining = Math.max(0, 800 - (Date.now() - gameState.turnStartedAt));
-      const timer = setTimeout(() => {
-        if (gameStateRef.current.phase !== 'playing') return;
-        const flipped = flipDealerHoleCard(gameStateRef.current);
-        syncGameState(flipped);
-      }, remaining);
-      return () => clearTimeout(timer);
-    }
-  }, [gameState, syncGameState, gameStateRef, isHostRef]);
-
-  // Dealer turn — step 2: draw cards one by one
+  // Dealer turn — step 1: flip hole card once nobody can act.
   useEffect(() => {
-    if (gameState.phase !== 'dealer-turn' || !gameState.tableOpen) return;
-    if (!isHostRef.current) return;
+    if (!turnsDone || !tableOpen || !isHostRef.current) return;
+    const timer = setTimeout(() => {
+      syncGameState((prev) => prev.tableOpen && prev.phase === 'playing' && !prev.openingPending && !activePlayerId(prev)
+        ? flipDealerHoleCard(prev) : prev);
+    }, msUntil(turnStartedAt, 800));
+    return () => clearTimeout(timer);
+  }, [turnsDone, tableOpen, turnStartedAt, syncGameState, isHostRef]);
 
-    if (shouldDealerHit(gameState)) {
-      const timer = setTimeout(() => {
-        const newState = dealerHitOne(gameStateRef.current);
-        syncGameState(newState);
-      }, 800);
-      return () => clearTimeout(timer);
-    } else {
-      const timer = setTimeout(() => {
-        const finalized = finalizeDealerHand(gameStateRef.current);
-        const resolved = resolveResults(finalized);
+  // Dealer turn — step 2: draw cards one by one, then settle.
+  useEffect(() => {
+    if (phase !== 'dealer-turn' || !tableOpen || !isHostRef.current) return;
+    const timer = setTimeout(() => {
+      syncGameState((prev) => {
+        // The card count identifies this step, so it can never draw twice.
+        if (!prev.tableOpen || prev.phase !== 'dealer-turn' || prev.dealer.cards.length !== dealerCardCount
+          || shouldDealerHit(prev) !== dealerHits) return prev;
         // The host's own wallet is persisted from authoritative state by
         // useRoomConnection once this state commits.
-        syncGameState(resolved);
-      }, 600);
-      return () => clearTimeout(timer);
-    }
-  }, [gameState, syncGameState, gameStateRef, isHostRef]);
+        return dealerHits ? dealerHitOne(prev) : resolveResults(finalizeDealerHand(prev));
+      });
+    }, dealerHits ? 800 : 600);
+    return () => clearTimeout(timer);
+  }, [phase, tableOpen, phaseStartedAt, dealerCardCount, dealerHits, syncGameState, isHostRef]);
 }

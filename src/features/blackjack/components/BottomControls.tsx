@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { GameState, PlayerState, canDoubleDown as canDD, canSplit, canSurrender as canSurrenderFn } from '@/features/blackjack/lib/blackjack';
+import { GameState, PlayerState, activePlayerId, hasPendingInsuranceDecision, canDoubleDown as canDD, canSplit, canSurrender as canSurrenderFn } from '@/features/blackjack/lib/blackjack';
 import ActionButtons from '@/features/blackjack/components/ActionButtons';
 import BettingPanel from '@/features/blackjack/components/BettingPanel';
 import type { AutoplayConfig } from '@/features/blackjack/types/autoplay';
@@ -149,7 +149,9 @@ export default function BottomControls({
       ))}
 
       {(phase === 'playing' || phase === 'dealer-turn') && !canAct && !isSpectator && (
-        <p className="dock-note">{phase === 'dealer-turn' ? t.table.dealerTurn : t.table.playersTurn}…</p>
+        <p className="dock-note">{hasPendingInsuranceDecision(gameState) ? t.table.insurance
+          : phase === 'dealer-turn' || gameState.openingPending ? t.table.dealerTurn
+          : gameState.players[activePlayerId(gameState) ?? '']?.name ?? t.table.dealerTurn}…</p>
       )}
 
       {phase === 'results' && !isSpectator && (

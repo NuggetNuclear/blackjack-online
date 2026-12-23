@@ -151,10 +151,13 @@ The transport wrapper lives in `src/features/blackjack/lib/p2p.ts`.
 | `player-join` | peer -> host | Add a player to `players` |
 | `spectator-join` | peer -> host | Register a spectator without a player seat |
 | `player-bet` | peer -> host | Submit a bet intent |
-| `player-action` | peer -> host | Submit `hit`, `stand`, `double`, `split`, `surrender`, `insure`, or `decline-insurance` |
+| `player-action` | peer -> host | Submit `hit`, `stand`, `double`, `split`, `surrender`, `insure`, or `decline-insurance`. Carries a turn key; the host drops actions for a decision that has passed |
+| `seed-commit` | peer -> host | Register the hash of a seed for the next shoe draw |
+| `seed-reveal` | peer -> host | Reveal the seed of the current draw and register the next hash |
+| `shoe-cut` | peer -> host | Ask to end the shoe after this round so it can be verified |
 | `game-state-sync` | host -> peers | Broadcast the canonical state |
 | `room-settings-sync` | host -> a joiner | Send current room settings |
-| `new-round` | host -> peers | Legacy round-reset signal; current flow mostly relies on `game-state-sync` |
+| `new-round` | host -> peers | Unused; peers ignore it and only follow `game-state-sync` |
 | `player-leave` | any -> room | Remove a player |
 | `player-spectate` | player -> host | Move a player seat into spectator mode |
 | `chat` | reserved | Not implemented in the UI |
@@ -244,7 +247,7 @@ During `playing`:
 
 - players act on their active hand
 - the dealer hole card stays face down visually (and is masked in broadcasts)
-- if the host detects a dealer blackjack, it flips the hole card `1800ms` after the phase started, and rejects every action except `insure`/`decline-insurance` during that window
+- the initial deal takes 1200ms, extended to 6200ms total while insurance decisions remain. A dealer natural then triggers immediate reveal
 - otherwise the host waits until `allPlayersFinished()`, then flips the hole card `800ms` after the last action
 
 ### Dealer turn
@@ -295,15 +298,7 @@ The UI exposes `bettingTimeExpired` to hard-disable chips and bet buttons exactl
 
 The action timer is currently global to the first actionable hand found in host iteration order, not to an explicit seat pointer.
 
-When `10s` elapse in `playing`, the host scans `players` and auto-stands the first hand that:
-
-- has at least two cards
-- is not stood
-- is not busted
-- is not blackjack
-- is not surrendered
-
-This is an implementation detail worth knowing because it differs from a strict casino-style sequential turn model.
+When the acting seat disconnects, the next player gets a full turn. When 10 seconds expire, the host stands only the current hand and starts the next decision window.
 
 ### Results timeout
 
@@ -311,20 +306,7 @@ The results screen auto-advances after `5s`. The host may also start the next ro
 
 ## 9. Turn Model
 
-The codebase does not currently maintain a dedicated `currentPlayerId` or explicit seat-order queue.
-
-Instead:
-
-- each player has `activeHandIndex`
-- the UI checks whether that specific hand is actionable
-- action handlers apply directly to the acting player's current hand
-- the host timeout logic simply finds the first actionable hand
-
-Practical implication:
-
-- multiple players may be able to act during the same `playing` phase window
-- the highlighted "active" hand is per player, not globally serialized across the table
-- this is a current implementation characteristic, not traditional live-dealer turn sequencing
+The host and clients derive the acting seat with `activePlayerId()` in the same order as the opening deal. Only insurance decisions are accepted during `openingPending`. Afterward, each player completes all split hands before the next player acts. Autoplay, highlights and controls use the same seat selection.
 
 ## 10. Dealer Automation
 
@@ -332,7 +314,7 @@ Practical implication:
 
 It is responsible for:
 
-- guarding against double-deal race conditions with `dealingRef`
+- re-checking phase and timestamps inside every timer, so none can fire twice
 - transitioning from betting to playing
 - restarting empty betting windows
 - enforcing the `10s` action timeout
@@ -419,20 +401,20 @@ When a peer's data connection closes without an explicit `player-leave` (tab clo
 ## 14. Notable Implementation Nuances
 
 - `dealInitialCards()` deliberately does **not** set `dealer.blackjack`, even when the hole card would make it `true`. Setting the flag at deal time would leak the hole card to all clients via `game-state-sync`. Instead, the host detects dealer blackjack locally via `isDealerBlackjackPending()`, and the canonical flag is finally written by `finalizeDealerHand()` once the hole card has been flipped. Broadcasts additionally mask the hole card's rank and suit via `sanitizeStateForBroadcast()`.
-- There is no dedicated "insurance resolution" or "dealer peek" subphase before players begin acting. Instead, while the host holds a still-hidden dealer blackjack (the `1800ms` pre-reveal window), it silently rejects every action except `insure`/`decline-insurance`, so nobody can hit, double, or split into an already-decided round. Insurance stays allowed because that window is the only moment an insurance bet can ever win.
+- Insurance decisions are simultaneous. Regular actions are serialized by seat.
 - Invalid or rejected actions do not change state identity and therefore trigger no broadcast; a peer's optimistic balance display is walked back by the next authoritative sync (at the latest, the next phase transition).
 - `playDealerHand()` in `blackjack.ts` is marked `@deprecated`. The runtime path is the staged trio: `flipDealerHoleCard()` → `dealerHitOne()` → `finalizeDealerHand()`. New code should not call `playDealerHand`.
-- The shoe is replaced at the round boundary: `dealInitialCards()` swaps in a fresh shuffled six-deck shoe when fewer than `RESHUFFLE_THRESHOLD` (80) cards remain. `dealCard()` keeps an emergency mid-round refill below 20 cards, but the round-boundary swap makes it practically unreachable.
+- The shoe is checked before betting and before dealing. Peers receive only the shoe number and remaining depth rounded to half a deck. See the [reserve calculation](casino-rules-and-odds.md#shoe-replacement).
 - A spectator who clicks "Join Game" defers their `isSpectator → false` flip until the host's next `game-state-sync` includes them as a player (`pendingJoinRef` in `useRoomConnection`). This avoids a window where the UI shows player controls but the player isn't yet in `players`.
-- A `dealingRef` guard in `useDealerProgression` prevents the "all-ready" path and the betting-timeout path from both dispatching the deal in the same tick.
+- One client ID holds one seat: a second connection replaces the old seat and forfeits its wager. A guest refused by a full table becomes a spectator and can ask again.
+- Host timers in `useDealerProgression` are state updaters that re-check phase and timestamps, so a late, repeated or competing timer is a no-op and cannot overwrite a queued bet.
 - Joining via URL: a `?room=CODE` query parameter on the lobby URL pre-fills the join input. The "Copy Link" action in the waiting room writes a URL of this shape, while "Copy Code" writes only the 6-char room code.
 
 ## 15. Current Architecture Risks
 
 - Host disconnect means room loss.
 - Multiplayer trust is social, not cryptographic: the starting balance a player brings into a room is client-declared (the host validates its shape, not its history).
-- Randomness uses the browser CSPRNG, but the shuffle is not independently auditable (no commit-reveal scheme).
-- The turn model is simpler than real table sequencing and may not match every player expectation.
+- Guests can verify the shuffle, but the host can still see the shoe. See [Verifiable shuffle](casino-rules-and-odds.md#verifiable-shuffle).
 - The transport layer reserves chat but does not implement it.
 
 ## Entry and session lifecycle corrections (2026-11-09)

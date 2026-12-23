@@ -16,7 +16,7 @@ This document explains the blackjack rules and math implemented by the current c
 | Split | Enabled by default |
 | Max split hands | 4 hands total |
 | Split tens | Allowed for any `10/J/Q/K` pairing |
-| Split aces | Allowed and played like normal split hands |
+| Split aces | One additional card per ace, no resplit or double |
 | Double down | Allowed on any 2-card active hand, including after split |
 | Double result | Exactly one extra card, then forced stand |
 | Natural blackjack after split | Not treated as blackjack; it is just a `21` |
@@ -64,7 +64,7 @@ The wallet logic is intentionally arcade-like rather than casino-realistic:
 - first-time bankroll starts at `$1000`
 - if a bankroll is corrupted or tampered with, it is reset to `$100`
 - if a player reaches `0`, the next sync/new round also restores them to `$100`
-- the maximum joining bankroll allowed by the host is capped at `$1,000,000` to prevent oversized values
+- the maximum joining bankroll allowed by the host is capped at `$1,000,000,000,000` so payouts stay exact integers without shrinking a real wallet
 
 This avoids hard dead-ends where a player can no longer play, while keeping numbers bounded.
 
@@ -122,7 +122,7 @@ Inference from the implemented rules:
 - dealer standing on soft `17`
 - double after split
 - split-ten support
-- replayable split aces
+- one draw per split ace
 - up to four hands
 
 all tend to be more player-friendly than a stricter six-deck online table. Actual results still depend heavily on player decision quality.
@@ -145,7 +145,8 @@ Each card is stored as:
 {
   suit: 'hearts' | 'diamonds' | 'clubs' | 'spades',
   rank: 'A' | '2' | ... | 'K',
-  faceUp: boolean
+  faceUp: boolean,
+  n?: number // position in the shoe, 0 for the first card drawn
 }
 ```
 
@@ -160,20 +161,48 @@ Each card is stored as:
 Important implementation note:
 
 - randomness comes from `crypto.getRandomValues` with rejection sampling (no modulo bias)
-- this is cryptographically strong, but the shuffle is still not independently auditable (no commit-reveal scheme)
+- when guests are seated, the shoe comes from the verifiable draw below instead of the host's own randomness
+
+### Verifiable shuffle
+
+Code: `lib/fairness.ts` (hashes), `lib/blackjack.ts` (draw), `lib/shoeAudit.ts` (guest-side audit) and `lib/replay.ts` (legal-move check).
+
+1. Each seated guest sends `sha256(seed)` for a random 32-byte seed.
+2. When an untouched shoe is about to be dealt, the host publishes `sha256(secret)` and freezes the list of guest hashes.
+3. Each guest then reveals its seed. A guest that stays silent for 4 seconds is dropped and the draw is repeated with new seeds.
+4. The shoe is derived from the host secret and every seed.
+5. When the shoe ends, the host publishes the secret. Any player can end the shoe early from the panel behind the shoe label.
+
+Each guest's browser checks by itself that commitments never changed, its seed was included, and every card it saw matches the recomputed shoe.
+
+The host also broadcasts each transition separately. The guest replays it with the same engine and accepts only the exact result of one legal move. That covers card order, turns, dealer rules, payouts, balances, and moves or bets the guest never made.
+
+To recompute a shoe with other tools (all values are lowercase hex, hashed as UTF-8 text):
+
+```text
+key   = sha256("blackjack-shoe-v1|" + drawId + "|" + secret + "|" + seatId1 + ":" + seed1 + "|" + seatId2 + ":" + seed2 ...)
+        seats sorted by id
+words = sha256(key + ":0"), sha256(key + ":1"), ... read as big-endian uint32
+deck  = 6 x (hearts, diamonds, clubs, spades) x (A, 2..10, J, Q, K)
+for i = 311 down to 1: take the next word below floor(2^32 / (i + 1)) * (i + 1); swap deck[i] with deck[word mod (i + 1)]
+cards are dealt from the end of deck
+```
+
+Limits:
+
+- It proves that the shoe was not rigged. It does not hide the shoe from the host, whose browser can read it.
+- A host that closes the room before the shoe ends never reveals the secret, so that shoe stays unverified.
+- The host can abort a draw after seeing the seeds. Guests see a warning, because a guest dropping out looks the same.
+- The balance that a player brings into the room is declared by that player.
+- Losing the seat, getting it back with another balance, a repeated draw, or a shoe ended at another player's request appear as warnings, because each can also happen honestly.
+- A stand is accepted at any time, because it is also what a timeout does.
+- A host without guests uses its own shuffle, since there is nobody to prove it to.
 
 ### Shoe replacement
 
-The shoe is primarily replaced at the round boundary: `dealInitialCards()` swaps in a fresh shuffled 6-deck shoe before dealing whenever fewer than `RESHUFFLE_THRESHOLD` (`80`) cards remain.
+The six decks stay in play across rounds. The table shows a shoe number and the remaining depth rounded to half a deck. Count each exposed card once, including the dealer hole card only on reveal. Reset the count when the shoe number changes. Players joining mid-shoe will have missed earlier cards.
 
-Every draw still goes through `dealCard()`, which keeps a last-resort emergency refill: if the remaining deck is below `20` cards mid-round, it replaces the shoe before drawing. With the round-boundary swap in place this fallback is practically unreachable.
-
-That means:
-
-- there is no discard tray model
-- there is no cut-card penetration model
-- long-session card-counting assumptions do not map cleanly to this implementation
-- only the (practically unreachable) emergency mid-round refill could briefly duplicate cards already on the table
+Before betting, the host checks a cut of 80 remaining cards and a conservative reserve for all seated players. The reserve increases for larger tables that allow splits. Each possible hand needs one final draw plus at most 20 hard points of earlier cards (16 for the dealer). The bound uses the cheapest ranks in a complete six-deck shoe, independent of the actual remaining ranks. The host rechecks before dealing in case more people joined. No draw replaces the shoe.
 
 ## 6. Hand Valuation Algorithm
 
@@ -205,19 +234,15 @@ Examples:
 
 `dealInitialCards()` applies the following sequence:
 
-1. copy the current deck
-2. collect all players who are both `ready` and have a positive initial bet
-3. deal two face-up cards to each active player
-4. mark natural blackjacks immediately
-5. give non-participating seated players an empty stood hand so they sit out cleanly
-6. deal dealer upcard face up
-7. deal dealer hole card face down
-8. move the phase to `playing`
-9. increment `roundNumber`
+1. Select ready seats with positive bets and check the shoe reserve.
+2. Give each participant one face-up card in seat order, then deal the dealer upcard.
+3. Repeat in the same order, ending with the face-down hole card.
+4. Mark naturals, skip inactive seats and increment the round number.
+5. Start the opening window before allowing ordinary actions.
 
 Important detail:
 
-- the host does **not** write `dealer.blackjack` into the canonical state during the deal. Setting it would leak the hole card to peers through `game-state-sync`. Instead, the host detects dealer blackjack locally via `isBlackjack(state.dealer.cards)` in `useDealerProgression`, and the canonical flag is finally written by `finalizeDealerHand()` once the hole card has been flipped face up.
+- the host does **not** write `dealer.blackjack` into the canonical state during the deal. Setting it would leak the hole card to peers through `game-state-sync`. Instead, the host detects dealer blackjack locally via `isDealerBlackjackPending()` in `finishOpening()`, and the canonical flag is finally written by `finalizeDealerHand()` once the hole card has been flipped face up.
 
 ## 8. Player Action Algorithms
 
@@ -256,15 +281,15 @@ Important detail:
 - requires a 2-card active hand
 - requires enough balance to duplicate the bet
 - allows matching ranks or matching 10-value ranks
-- draws one replacement card for each split hand
+- draws for the first split hand and waits until it finishes before dealing to the next
 - supports up to 4 total hands
 
 Important details:
 
 - split hands are never marked as blackjack, even if they become `21`
 - if a split hand becomes `21` immediately, it auto-stands
-- split aces are not restricted to one card in this implementation
-- double after split remains allowed because the new hands are normal 2-card hands
+- each split ace receives a single card and stands
+- double after split remains available on other pairs
 
 ### Surrender
 
@@ -286,11 +311,11 @@ Important details:
 - applies only to the un-acted initial hand: exactly 2 cards, no split yet (standard casino timing)
 - deducts `floor(bet / 2)` immediately
 
-There is also a `playerDeclineInsurance()` helper, but it is a no-op on state. The UI mainly uses local dismissal state for declining the prompt.
+`playerDeclineInsurance()` records a decision. Natural blackjacks can also buy insurance. The offer closes for all seats before regular play.
 
 ## 9. Dealer Algorithm
 
-The current runtime dealer flow is animated and split into stages.
+The current runtime dealer flow is animated and split into stages. Each stage, settlement and `startNewRound()` ignores calls outside its own phase, so a late or repeated timer cannot draw twice, settle early or wipe bets.
 
 ### Stage 1: Hole-card flip
 
@@ -364,7 +389,7 @@ If `10` seconds pass during `playing`, the host:
 2. finds the first actionable hand
 3. applies `playerStand()` to that hand
 
-This is not the same as a hard casino seat-order turn queue.
+Only the active seat can act. Each new hand gets its own timeout.
 
 ### Dealer pacing
 
@@ -372,7 +397,7 @@ Visual pacing is implemented with timed host effects:
 
 - `600ms` delay before dealing once all bets are in
 - `800ms` before flipping the hole card when all players are done
-- `1800ms` before revealing an already-known dealer blackjack
+- `1200ms` for the initial deal, extended to `6200ms` total while insurance decisions remain
 - `800ms` between dealer hits
 - `600ms` before final settlement after the dealer stops drawing
 
@@ -388,12 +413,12 @@ After settlement:
 
 These are the main differences between the current code and a stricter physical or regulated online blackjack table:
 
-- There is no dedicated peek/insurance-resolution subphase before normal player actions begin. Instead, when the host detects a dealer blackjack it rejects every action except `insure`/`decline-insurance` during the short pre-reveal window, so nobody can hit, double, or split into an already-decided round.
+- `openingPending` blocks normal actions until the deal and insurance decisions are complete. The same delay applies to either peek outcome.
 - The host can see the hole card locally and therefore knows whether the dealer has blackjack as soon as the initial deal is generated, but it does not commit that knowledge to canonical `GameState` until the hole card flips. Broadcasts additionally mask the hole card's rank and suit (`sanitizeStateForBroadcast`), so peers cannot read it from `game-state-sync` payloads either.
-- The `playing` phase is not serialized by seat order; players can act based on whether their own active hand is actionable.
-- Split aces can be hit, doubled, and otherwise played like normal split hands.
+- Seat order follows the host player record. Each client centers its own seat visually.
+- Split aces receive one card each.
 - Ten-valued cards can be split across rank boundaries, such as `K + Q`.
-- The shoe is replaced at the round boundary when fewer than `80` cards remain instead of using a realistic cut-card/discard flow.
+- The shoe changes only between rounds, with a reserve that depends on table size and split rules.
 - Randomness comes from the browser CSPRNG (`crypto.getRandomValues`), which is strong but not a certified/audited casino RNG.
 
 ## 13. Practical Reading Of The Game's Math

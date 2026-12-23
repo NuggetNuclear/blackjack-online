@@ -99,7 +99,7 @@ export default function BettingPanel({
         <button
           type="button"
           onClick={() => lockBriefly(onConfirmBet)}
-          disabled={isLocked || currentBet <= 0}
+          disabled={isLocked || currentBet <= 0 || currentBet > balance}
           className="cbtn cbtn--primary cbtn--grow"
         >
           {t.betting.deal}

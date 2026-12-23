@@ -19,18 +19,19 @@ export default function InsurancePrompt({
 }: InsurancePromptProps) {
   const { t } = useLanguage();
 
-  if (gameState.phase !== 'playing') return null;
+  if (gameState.phase !== 'playing' || !gameState.openingPending) return null;
   if (!gameState.settings.insuranceEnabled) return null;
   if (!dealerShowsAce(gameState)) return null;
   // Match the engine rule: insurance only on the un-acted initial hand.
   if (!myPlayer || myPlayer.hands.length !== 1) return null;
   const firstHand = myPlayer.hands[0];
   if (firstHand.cards.length !== 2) return null;
-  if (firstHand.stood || firstHand.busted || firstHand.surrendered || firstHand.blackjack) return null;
+  if ((firstHand.stood && !firstHand.blackjack) || firstHand.busted || firstHand.surrendered) return null;
   if (firstHand.insuranceBet > 0 || firstHand.insuranceDecided) return null;
   if (insurancePromptDismissed) return null;
 
   const cost = Math.floor(firstHand.bet / 2);
+  if (cost <= 0 || balance < cost) return null;
 
   return (
     <section className="panel-surface offer" aria-label={t.game.insurancePrompt}>

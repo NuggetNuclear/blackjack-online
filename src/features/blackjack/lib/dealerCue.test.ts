@@ -10,7 +10,7 @@ describe('cat dealer', () => {
   ] };
   const player = { id: 'me', name: 'Gabo', hands: [hand], activeHandIndex: 0, ready: false, balance: 995 };
   const game = createInitialGameState();
-  const playing = { ...game, phase: 'playing' as const };
+  const playing = { ...game, players: { me: player }, phase: 'playing' as const };
 
   it('reacts to the bet before dealing', () => {
     assert.equal(dealerCue(game, player, 0), 'invite');

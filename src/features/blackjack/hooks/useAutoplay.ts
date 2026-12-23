@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { GameState, handValue, Hand } from '@/features/blackjack/lib/blackjack';
+import { GameState, activePlayerId, handValue, Hand } from '@/features/blackjack/lib/blackjack';
 import type { AutoplayConfig } from '@/features/blackjack/types/autoplay';
 
 function isHandDone(hand: Hand): boolean {
@@ -57,7 +57,7 @@ export function useAutoplay({
   // turning it on picks up the current hand right away instead of waiting for
   // next round, and turning it off actually stops it instead of continuing
   // to auto-act until the next betting phase.
-  const autoplayRoundActive = autoplay.enabled && !isSpectator && gameState.phase === 'playing';
+  const autoplayRoundActive = autoplay.enabled && !isSpectator && activePlayerId(gameState) === myId;
 
   // --- Auto-bet ---
   useEffect(() => {
@@ -91,11 +91,8 @@ export function useAutoplay({
     if (!autoplayRoundActive) return;
     if (myAutoHandDone || myAutoCardCount < 2) return;
 
-    const me = gameStateRef.current.players[myId];
-    if (!me) return;
-    const hand = me.hands[me.activeHandIndex];
-    if (!hand || isHandDone(hand)) return;
-
+    // Do not read gameStateRef here: its owner is a parent component whose
+    // effects run after this one, so it still holds the previous commit.
     const timer = setTimeout(() => {
       // Re-check live enabled state and re-read latest state inside the
       // callback, so toggling autoplay off during this window cancels the
